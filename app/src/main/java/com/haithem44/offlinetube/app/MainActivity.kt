@@ -279,6 +279,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            // الشاشة تبقى مضيئة أثناء التشغيل فقط
+            playerRoot.keepScreenOn = isPlaying
             playPause.setImageDrawable(if (isPlaying) pauseDrawable else playDrawable)
             showControls()
         }
@@ -1436,6 +1438,7 @@ class MainActivity : AppCompatActivity() {
         val c = current
         if (p != null && c != null && prepared) saveProgress(p, c)
         playerRoot.visibility = View.GONE
+        playerRoot.keepScreenOn = false
         if (fullscreen) setFullscreen(false)
         p?.stop()
         p?.clearMediaItems()
