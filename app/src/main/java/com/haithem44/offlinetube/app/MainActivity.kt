@@ -479,6 +479,10 @@ class MainActivity : AppCompatActivity() {
         ui.post(ticker)
         ui.post(dlTicker)
 
+        // إشعارات اقتراح الفيديوهات + فتح الفيديو إذا جئنا من إشعار
+        SuggestionWorker.schedule(this)
+        if (savedInstanceState == null) handleOpenIntent(intent)
+
         // Room لا يسمح بالاستعلام على الخيط الرئيسي: نحمّل المواضع أولًا ثم نبدأ تحميل الفيديوهات
         pool.execute {
             try {
@@ -491,6 +495,22 @@ class MainActivity : AppCompatActivity() {
                 checkPermissionAndLoad()
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleOpenIntent(intent)
+    }
+
+    /** فتح فيديو مقترح عند الضغط على الإشعار */
+    private fun handleOpenIntent(i: Intent?) {
+        val id = i?.getLongExtra(SuggestionWorker.EXTRA_OPEN_ID, -1L) ?: -1L
+        if (id == -1L) return
+        i?.removeExtra(SuggestionWorker.EXTRA_OPEN_ID)
+        pendingOpenId = id
+        // إن كانت القائمة محمّلة نفتحه الآن، وإلا يُفتح تلقائيًا بعد انتهاء loadVideos
+        if (loadedOnce) restorePendingPlayer()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
