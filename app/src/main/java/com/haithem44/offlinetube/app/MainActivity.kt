@@ -258,6 +258,10 @@ class MainActivity : AppCompatActivity() {
     private val hideHud = Runnable { hudText.visibility = View.GONE }
     private val hideUnlock = Runnable { if (locked) unlockBtn.visibility = View.GONE }
 
+    /** عنوان المشغّل: يضيف علامة "تمت المشاهدة" إذا كان الفيديو مشاهدًا */
+    private fun titleFor(v: VideoItem): String =
+        if (store.isWatched(v.id)) "✓ تمت المشاهدة • ${v.title}" else v.title
+
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) {
             val p = player ?: return
@@ -268,7 +272,10 @@ class MainActivity : AppCompatActivity() {
                     seekBar.max = dur.toInt()
                 }
             } else if (state == Player.STATE_ENDED) {
-                current?.let { saveProgress(p, it) }
+                current?.let {
+                    saveProgress(p, it)
+                    playerTitle.text = "✓ تمت المشاهدة • ${it.title}"
+                }
             }
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -749,7 +756,7 @@ class MainActivity : AppCompatActivity() {
             SHORTS_TAB -> shown.addAll(base)
         }
         updateContinueHeader()
-        adapter.submitList(shown.map { VideoRow(it, store.getPosition(it.id)) })
+        adapter.submitList(shown.map { VideoRow(it, store.getPosition(it.id), store.isWatched(it.id)) })
         emptyText.text = if (shown.isEmpty()) {
             if (folderPath.isEmpty()) "اختر مجلداً أولاً من أيقونة 📁" else if (tab == 1) "لا توجد فيديوهات قيد المشاهدة" else "لا توجد فيديوهات"
         } else ""
@@ -1190,7 +1197,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupGestures() {
         gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                if (controls.visibility == View.VISIBLE) hideControls() else showControls()
+                if (controls.visibility == View.VISIBLE && controls.alpha > 0f) hideControls() else showControls()
                 return true
             }
 
@@ -1262,20 +1269,24 @@ class MainActivity : AppCompatActivity() {
         ui.removeCallbacks(hideHud); ui.postDelayed(hideHud, 1200)
     }
 
+    /** يُظهر عناصر التحكم وبيانات الفيديو (يلغي أي حركة إخفاء جارية حتى لا تبقى مخفية) */
     private fun showControls() {
-        controls.animate().alpha(1f).setDuration(150).withStartAction { controls.visibility = View.VISIBLE }.start()
+        controls.animate().cancel()
+        controls.visibility = View.VISIBLE
+        controls.animate().alpha(1f).setDuration(150).start()
         ui.removeCallbacks(hideControlsRunnable)
         ui.postDelayed(hideControlsRunnable, 3500)
     }
 
     private val hideControlsRunnable = Runnable {
-        if (!commentsOpen && player?.isPlaying == true) {
-            controls.animate().alpha(0f).setDuration(200).withEndAction { if (controls.alpha == 0f) controls.visibility = View.INVISIBLE }.start()
-        }
+        if (!commentsOpen && player?.isPlaying == true) hideControls()
     }
 
     private fun hideControls() {
-        controls.animate().alpha(0f).setDuration(200).withEndAction { controls.visibility = View.INVISIBLE }.start()
+        controls.animate().cancel()
+        controls.animate().alpha(0f).setDuration(200)
+            .withEndAction { if (controls.alpha == 0f) controls.visibility = View.INVISIBLE }
+            .start()
     }
 
     private fun showUnlockBtn() {
@@ -1324,9 +1335,11 @@ class MainActivity : AppCompatActivity() {
             setCutoutMode(true)
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             controller.hide(WindowInsetsCompat.Type.systemBars())
-            // الصورة تملأ الشاشة كاملة بلا حواف سوداء
-            aspectLayout.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-            topBar.visibility = View.GONE
+            // FIT يُبقي كامل الصورة ظاهرة (ومعها الترجمة المدمجة أسفل الفيديو) بدل قصّ الأطراف
+            aspectLayout.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+            // شريط العنوان يبقى ظاهرًا (اسم الفيديو + "تمت المشاهدة") مع هامش بعيد عن النوتش
+            topBar.visibility = View.VISIBLE
+            topBar.setPadding(dp(48), dp(10), dp(48), dp(10))
             fsBtn.setImageDrawable(IconDrawable(IconDrawable.COMPRESS, Color.WHITE))
         } else {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -1335,6 +1348,7 @@ class MainActivity : AppCompatActivity() {
             setCutoutMode(false)
             aspectLayout.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
             topBar.visibility = View.VISIBLE
+            topBar.setPadding(dp(12), dp(10), dp(12), dp(10))
             fsBtn.setImageDrawable(IconDrawable(IconDrawable.EXPAND, Color.WHITE))
         }
     }
@@ -1361,7 +1375,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun openPlayer(v: VideoItem) {
         current = v
-        playerTitle.text = v.title
+        playerTitle.text = titleFor(v)
         commentsOpen = false
         commentsPanel.visibility = View.GONE
         commentsList.removeAllViews()
@@ -1370,6 +1384,7 @@ class MainActivity : AppCompatActivity() {
         commentBadge.text = "💬"
 
         playerRoot.visibility = View.VISIBLE
+        controls.animate().cancel()
         controls.visibility = View.VISIBLE
         controls.alpha = 1f
         playPause.setImageDrawable(pauseDrawable)
@@ -1601,6 +1616,7 @@ class MainActivity : AppCompatActivity() {
             commentsPanel.visibility = View.GONE
         } else {
             controls.visibility = View.VISIBLE
+            controls.alpha = 1f
         }
     }
 
