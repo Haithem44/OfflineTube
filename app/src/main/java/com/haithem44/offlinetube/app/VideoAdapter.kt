@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -25,8 +26,8 @@ import coil.load
 import coil.request.videoFrameMillis
 import java.util.Locale
 
-/** صف في القائمة: الفيديو + موضع المشاهدة (ليتغير الصف ويُحدَّث شريط التقدم تلقائيًا عبر DiffUtil). */
-data class VideoRow(val video: VideoItem, val position: Long)
+/** صف في القائمة: الفيديو + موضع المشاهدة + حالة "تمت المشاهدة" (DiffUtil يحدّث الصف عند تغيّر أي منها). */
+data class VideoRow(val video: VideoItem, val position: Long, val watched: Boolean = false)
 
 private object VideoRowDiff : DiffUtil.ItemCallback<VideoRow>() {
     override fun areItemsTheSame(a: VideoRow, b: VideoRow) = a.video.id == b.video.id
@@ -57,7 +58,8 @@ class VideoAdapter(
         val title: TextView,
         val duration: TextView,
         val bar: ProgressBar,
-        val delete: ImageButton
+        val delete: ImageButton,
+        val badge: TextView
     ) : RecyclerView.ViewHolder(card)
 
     init { setHasStableIds(true) }
@@ -90,7 +92,25 @@ class VideoAdapter(
             }
         }
         val thumbW = s.screenWidth - s.dp(32)
-        card.addView(thumb, LinearLayout.LayoutParams(-1, thumbW * 9 / 16))
+        val thumbFrame = FrameLayout(ctx)
+        thumbFrame.addView(thumb, FrameLayout.LayoutParams(-1, -1))
+
+        val badge = TextView(ctx).apply {
+            text = "✓ تمت المشاهدة"
+            setTextColor(Color.WHITE); textSize = 11f; typeface = s.bold
+            setPadding(s.dp(8), s.dp(3), s.dp(8), s.dp(3))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#CC000000")); cornerRadius = s.dp(8).toFloat()
+            }
+            visibility = View.GONE
+        }
+        thumbFrame.addView(
+            badge,
+            FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
+                setMargins(s.dp(8), s.dp(8), s.dp(8), s.dp(8))
+            }
+        )
+        card.addView(thumbFrame, LinearLayout.LayoutParams(-1, thumbW * 9 / 16))
 
         val bottom = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -131,7 +151,7 @@ class VideoAdapter(
         }
         bottom.addView(delete, LinearLayout.LayoutParams(s.dp(40), s.dp(40)))
 
-        val holder = VH(card, thumb, title, duration, bar, delete)
+        val holder = VH(card, thumb, title, duration, bar, delete, badge)
         card.setOnClickListener {
             val pos = holder.bindingAdapterPosition
             if (pos != RecyclerView.NO_POSITION) onClick(getItem(pos).video)
@@ -149,6 +169,7 @@ class VideoAdapter(
 
         h.title.text = v.title
         h.duration.text = formatDuration(v.duration)
+        h.badge.visibility = if (row.watched) View.VISIBLE else View.GONE
 
         if (row.position > 0L && v.duration > 0L) {
             h.bar.max = v.duration.toInt()
