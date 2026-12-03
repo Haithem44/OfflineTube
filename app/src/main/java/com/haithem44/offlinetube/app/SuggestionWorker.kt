@@ -15,19 +15,16 @@ import android.provider.MediaStore
 import android.util.Size
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.PeriodicWorkRequest
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import java.util.Calendar
-import java.util.concurrent.TimeUnit
 
 /**
- * يرسل إشعارًا دوريًا يقترح فيديو من مكتبتك (مثل يوتيوب):
+ * يرسل إشعارًا يقترح فيديو من مكتبتك (مثل يوتيوب):
  * - أحيانًا "تابع من حيث توقفت" لفيديو بدأت مشاهدته
  * - وغالبًا فيديو لم تشاهده بعد
- * لا يرسل بين 11 مساءً و8 صباحًا.
+ * التوقيت ثابت كل 25 دقيقة عبر المنبّه (SuggestionAlarm). لا يرسل بين 11 مساءً و8 صباحًا.
  */
 class SuggestionWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
 
@@ -66,15 +63,19 @@ class SuggestionWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, par
         val videos = ArrayList<Vid>()
         ctx.contentResolver.query(
             collection,
-            arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.TITLE, MediaStore.Video.Media.DURATION),
+            arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME, MediaStore.Video.Media.DURATION),
             sel, args, null
         )?.use { c ->
             val i0 = c.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
-            val i1 = c.getColumnIndexOrThrow(MediaStore.Video.Media.TITLE)
+            val i1 = c.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
             val i2 = c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
             while (c.moveToNext()) {
                 val dur = c.getLong(i2)
-                if (dur > SHORTS_MAX_MS) videos.add(Vid(c.getLong(i0), c.getString(i1) ?: "فيديو", dur))
+                if (dur > SHORTS_MAX_MS) {
+                    // اسم الملف الحقيقي بدون الامتداد
+                    val name = (c.getString(i1) ?: "فيديو").substringBeforeLast('.')
+                    videos.add(Vid(c.getLong(i0), name, dur))
+                }
             }
         }
         if (videos.isEmpty()) return
@@ -144,18 +145,14 @@ class SuggestionWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, par
         private const val WORK_NAME = "video_suggestions_work"
         private const val SHORTS_MAX_MS = 180_000L
 
-        /** كل كم دقيقة يصل اقتراح (غيّر الرقم كما تريد، الحد الأدنى 15 دقيقة) */
-        private const val INTERVAL_MINUTES = 25L
         private const val QUIET_FROM = 23   // لا إشعارات من 11 مساءً
         private const val QUIET_TO = 8      // حتى 8 صباحًا
 
+        /** يُستدعى من MainActivity: يلغي الجدولة القديمة (WorkManager الدوري) ويشغّل المنبّه الثابت. */
         fun schedule(ctx: Context) {
-            val req = PeriodicWorkRequest.Builder(SuggestionWorker::class.java, INTERVAL_MINUTES, TimeUnit.MINUTES)
-                .setInitialDelay(INTERVAL_MINUTES, TimeUnit.MINUTES)
-                .build()
-            // UPDATE: إن كان مجدولًا سابقًا بمدة أخرى (8 ساعات) تُستبدل بالمدة الجديدة
-            WorkManager.getInstance(ctx.applicationContext)
-                .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, req)
+            val app = ctx.applicationContext
+            WorkManager.getInstance(app).cancelUniqueWork(WORK_NAME)
+            SuggestionAlarm.ensureScheduled(app)
         }
     }
 }
