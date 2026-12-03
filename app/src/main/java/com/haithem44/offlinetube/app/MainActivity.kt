@@ -121,6 +121,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var emptyText: TextView
     private lateinit var ytTab: YoutubeTab
     private lateinit var ytPanel: FrameLayout
+    private lateinit var slider: ImageSlider
     private val YT_TAB = 5
     private val SHORTS_TAB = 4
 
@@ -425,8 +426,14 @@ class MainActivity : AppCompatActivity() {
         continueHeader = LinearLayout(this)
         continueHeader.orientation = LinearLayout.VERTICAL
 
+        // ── سلايدر الصور (يظهر فوق الفيديوهات في الرئيسية فقط) ──
+        slider = ImageSlider(this, listOf(R.drawable.slide1, R.drawable.slide2, R.drawable.slide3))
+
         val listColumn = LinearLayout(this)
         listColumn.orientation = LinearLayout.VERTICAL
+        listColumn.addView(slider, LinearLayout.LayoutParams(-1, dp(170)).apply {
+            setMargins(dp(8), dp(8), dp(8), dp(4))
+        })
         listColumn.addView(continueHeader, LinearLayout.LayoutParams(-1, -2))
         listColumn.addView(recycler, LinearLayout.LayoutParams(-1, 0, 1f))
 
@@ -771,6 +778,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyFilter() {
         if (tab == YT_TAB) return
+        // السلايدر يظهر في الصفحة الرئيسية فقط وعند عدم وجود بحث
+        slider.visibility = if (tab == 0 && query.isBlank()) View.VISIBLE else View.GONE
         shown.clear()
         val q = query.trim().lowercase(Locale.getDefault())
         val filtered = if (q.isEmpty()) all else all.filter { it.title.lowercase(Locale.getDefault()).contains(q) }
