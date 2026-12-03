@@ -995,13 +995,19 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= 29) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
         else MediaStore.Video.Media.EXTERNAL_CONTENT_URI
 
+    @Suppress("DEPRECATION")
     private fun loadVideos() {
         val gen = ++loadGen
         pool.execute {
             val result = ArrayList<VideoItem>()
             try {
                 val collection = videoCollection()
-                val proj = arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME, MediaStore.Video.Media.DURATION)
+                val proj = arrayOf(
+                    MediaStore.Video.Media._ID,
+                    MediaStore.Video.Media.DISPLAY_NAME,
+                    MediaStore.Video.Media.DURATION,
+                    MediaStore.Video.Media.DATA
+                )
                 val sort = MediaStore.Video.Media.DATE_ADDED + " DESC"
 
                 val (selection, args) = folderSelection()
@@ -1009,10 +1015,14 @@ class MainActivity : AppCompatActivity() {
                     val idIdx = c.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
                     val tIdx = c.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
                     val dIdx = c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
+                    val pIdx = c.getColumnIndex(MediaStore.Video.Media.DATA)
                     while (c.moveToNext()) {
                         val id = c.getLong(idIdx)
-                        // اسم الملف الحقيقي بدون الامتداد (بدل TITLE القديم المخزّن في المكتبة)
-                        val title = (c.getString(tIdx) ?: "فيديو").substringBeforeLast('.')
+                        // اسم الملف الحقيقي من المسار، بدون الامتداد
+                        val path = if (pIdx >= 0) c.getString(pIdx) else null
+                        val rawName = if (!path.isNullOrEmpty()) File(path).name
+                                      else (c.getString(tIdx) ?: "فيديو")
+                        val title = rawName.substringBeforeLast('.')
                         val dur = c.getLong(dIdx)
                         val uri = ContentUris.withAppendedId(collection, id)
                         result.add(VideoItem(id, title, dur, uri))
