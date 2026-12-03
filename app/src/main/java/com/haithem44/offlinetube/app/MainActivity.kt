@@ -1001,17 +1001,18 @@ class MainActivity : AppCompatActivity() {
             val result = ArrayList<VideoItem>()
             try {
                 val collection = videoCollection()
-                val proj = arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.TITLE, MediaStore.Video.Media.DURATION)
+                val proj = arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME, MediaStore.Video.Media.DURATION)
                 val sort = MediaStore.Video.Media.DATE_ADDED + " DESC"
 
                 val (selection, args) = folderSelection()
                 contentResolver.query(collection, proj, selection, args, sort)?.use { c ->
                     val idIdx = c.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
-                    val tIdx = c.getColumnIndexOrThrow(MediaStore.Video.Media.TITLE)
+                    val tIdx = c.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
                     val dIdx = c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
                     while (c.moveToNext()) {
                         val id = c.getLong(idIdx)
-                        val title = c.getString(tIdx) ?: "فيديو"
+                        // اسم الملف الحقيقي بدون الامتداد (بدل TITLE القديم المخزّن في المكتبة)
+                        val title = (c.getString(tIdx) ?: "فيديو").substringBeforeLast('.')
                         val dur = c.getLong(dIdx)
                         val uri = ContentUris.withAppendedId(collection, id)
                         result.add(VideoItem(id, title, dur, uri))
