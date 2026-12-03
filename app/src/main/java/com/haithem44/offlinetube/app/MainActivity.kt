@@ -13,8 +13,14 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.database.ContentObserver
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.media.MediaScannerConnection
 import android.net.Uri
@@ -1084,6 +1090,15 @@ class MainActivity : AppCompatActivity() {
         midRow.orientation = LinearLayout.HORIZONTAL
         midRow.gravity = Gravity.CENTER
 
+        // زر الفيديو السابق (مثل يوتيوب)
+        val prevBtn = ImageButton(this)
+        prevBtn.setImageDrawable(SkipDrawable(false, Color.WHITE))
+        prevBtn.background = null
+        prevBtn.setPadding(dp(10), dp(10), dp(10), dp(10))
+        prevBtn.contentDescription = "الفيديو السابق"
+        prevBtn.setOnClickListener { buzz(it); playAdjacent(-1) }
+        midRow.addView(prevBtn, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(12) })
+
         val rewind = ImageButton(this)
         rewind.setImageDrawable(IconDrawable(IconDrawable.ROTATE, Color.WHITE))
         rewind.background = null
@@ -1106,6 +1121,15 @@ class MainActivity : AppCompatActivity() {
         forward.contentDescription = "تقديم 10 ثوانٍ"
         forward.setOnClickListener { buzz(it); player?.seekForward(); showControls() }
         midRow.addView(forward, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(30) })
+
+        // زر الفيديو التالي (مثل يوتيوب)
+        val nextBtn = ImageButton(this)
+        nextBtn.setImageDrawable(SkipDrawable(true, Color.WHITE))
+        nextBtn.background = null
+        nextBtn.setPadding(dp(10), dp(10), dp(10), dp(10))
+        nextBtn.contentDescription = "الفيديو التالي"
+        nextBtn.setOnClickListener { buzz(it); playAdjacent(1) }
+        midRow.addView(nextBtn, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(12) })
 
         controls.addView(midRow, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER })
 
@@ -1321,6 +1345,56 @@ class MainActivity : AppCompatActivity() {
         locked = false
         unlockBtn.visibility = View.GONE
         gestureOverlay.visibility = View.VISIBLE
+    }
+
+    /** أيقونة السابق/التالي: مثلث + شريط (مرسومة بالكود، لا تحتاج ملفات صور) */
+    private class SkipDrawable(private val next: Boolean, tint: Int) : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tint; style = Paint.Style.FILL }
+        override fun draw(c: Canvas) {
+            val b = bounds
+            val w = b.width().toFloat(); val h = b.height().toFloat()
+            val l = b.left + w * 0.2f; val r = b.left + w * 0.8f
+            val t = b.top + h * 0.22f; val bt = b.top + h * 0.78f
+            val barW = w * 0.1f
+            val mid = (t + bt) / 2f
+            val tri = Path()
+            if (next) {
+                tri.moveTo(l, t); tri.lineTo(r - barW * 1.6f, mid); tri.lineTo(l, bt); tri.close()
+                c.drawPath(tri, paint)
+                c.drawRect(r - barW, t, r, bt, paint)
+            } else {
+                tri.moveTo(r, t); tri.lineTo(l + barW * 1.6f, mid); tri.lineTo(r, bt); tri.close()
+                c.drawPath(tri, paint)
+                c.drawRect(l, t, l + barW, bt, paint)
+            }
+        }
+        override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+        override fun setColorFilter(cf: ColorFilter?) { paint.colorFilter = cf }
+        @Suppress("DEPRECATION")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    /** القائمة التي يُتنقَّل فيها: القائمة المعروضة حاليًا، وإلا كل الفيديوهات (مثلًا عند الفتح من تبويب YouTube) */
+    private fun playlist(): List<VideoItem> {
+        val c = current ?: return emptyList()
+        return if (shown.any { it.id == c.id }) shown else all
+    }
+
+    /** step = 1 للتالي، -1 للسابق */
+    private fun playAdjacent(step: Int) {
+        val c = current ?: return
+        val list = playlist()
+        val i = list.indexOfFirst { it.id == c.id }
+        if (i == -1) return
+        val n = i + step
+        if (n < 0 || n >= list.size) {
+            hud(if (step > 0) "لا يوجد فيديو تالٍ" else "لا يوجد فيديو سابق")
+            showControls()
+            return
+        }
+        val p = player
+        if (p != null && prepared) saveProgress(p, c)
+        openPlayer(list[n])
     }
 
     private fun togglePlay() {
