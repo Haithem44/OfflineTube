@@ -3,9 +3,12 @@ package com.haithem44.offlinetube
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Outline
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -13,15 +16,24 @@ import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
+import coil.ImageLoader
+import coil.load
+import coil.request.videoFrameMillis
 
-/** سلايدر صور بتمرير تلقائي ونقاط مؤشر. الصور من res/drawable. */
-class ImageSlider(ctx: Context, private val images: List<Int>) : FrameLayout(ctx) {
+/** سلايدر يعرض لقطات من فيديوهاتك. الضغط على الصورة يفتح الفيديو. */
+class ImageSlider(
+    ctx: Context,
+    private val imageLoader: ImageLoader,
+    private val onClick: (VideoItem) -> Unit
+) : FrameLayout(ctx) {
 
     private val density = ctx.resources.displayMetrics.density
     private fun dp(v: Int) = (v * density).toInt()
 
+    private val items = ArrayList<VideoItem>()
     private val pager = ViewPager2(ctx)
     private val dots = LinearLayout(ctx)
     private val handler = Handler(Looper.getMainLooper())
@@ -29,11 +41,66 @@ class ImageSlider(ctx: Context, private val images: List<Int>) : FrameLayout(ctx
 
     private val auto = object : Runnable {
         override fun run() {
-            if (images.size > 1) {
-                pager.setCurrentItem((pager.currentItem + 1) % images.size, true)
+            if (items.size > 1) {
+                pager.setCurrentItem((pager.currentItem + 1) % items.size, true)
             }
             handler.postDelayed(this, 4000)
         }
+    }
+
+    private val sliderAdapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        override fun onCreateViewHolder(p: ViewGroup, t: Int): RecyclerView.ViewHolder {
+            val c = p.context
+            val root = FrameLayout(c).apply { layoutParams = ViewGroup.LayoutParams(-1, -1) }
+
+            val iv = ImageView(c).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                tag = "img"
+            }
+            root.addView(iv, FrameLayout.LayoutParams(-1, -1))
+
+            val shade = View(c).apply {
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.BOTTOM_TOP,
+                    intArrayOf(Color.parseColor("#CC000000"), Color.TRANSPARENT)
+                )
+            }
+            root.addView(shade, FrameLayout.LayoutParams(-1, dp(80), Gravity.BOTTOM))
+
+            val title = TextView(c).apply {
+                setTextColor(Color.WHITE); textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                tag = "title"
+            }
+            root.addView(
+                title,
+                FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
+                    setMargins(dp(12), 0, dp(12), dp(24))
+                }
+            )
+
+            val holder = object : RecyclerView.ViewHolder(root) {}
+            root.setOnClickListener {
+                val pos = holder.bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION && pos < items.size) onClick(items[pos])
+            }
+            return holder
+        }
+
+        override fun onBindViewHolder(h: RecyclerView.ViewHolder, i: Int) {
+            val v = items[i]
+            val root = h.itemView as FrameLayout
+            root.findViewWithTag<TextView>("title").text = v.title
+            root.findViewWithTag<ImageView>("img").load(v.uri, imageLoader) {
+                videoFrameMillis(1000)
+                size(800, 450)
+                placeholder(ColorDrawable(Color.parseColor("#2A2A2A")))
+                error(ColorDrawable(Color.parseColor("#2A2A2A")))
+                crossfade(200)
+            }
+        }
+
+        override fun getItemCount() = items.size
     }
 
     init {
@@ -45,39 +112,38 @@ class ImageSlider(ctx: Context, private val images: List<Int>) : FrameLayout(ctx
             }
         }
 
-        pager.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-            override fun onCreateViewHolder(p: ViewGroup, t: Int): RecyclerView.ViewHolder {
-                val iv = ImageView(p.context).apply {
-                    scaleType = ImageView.ScaleType.CENTER_CROP
-                    layoutParams = ViewGroup.LayoutParams(-1, -1)
-                }
-                return object : RecyclerView.ViewHolder(iv) {}
-            }
-
-            override fun onBindViewHolder(h: RecyclerView.ViewHolder, i: Int) {
-                (h.itemView as ImageView).setImageResource(images[i])
-            }
-
-            override fun getItemCount() = images.size
-        }
+        pager.adapter = sliderAdapter
         addView(pager, LayoutParams(-1, -1))
 
         dots.orientation = LinearLayout.HORIZONTAL
-        for (i in images.indices) {
-            dots.addView(View(ctx), LinearLayout.LayoutParams(dp(7), dp(7)).apply {
-                marginStart = dp(3); marginEnd = dp(3)
-            })
-        }
         addView(
             dots,
             LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(8) }
         )
-        paintDots(0)
 
         pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) = paintDots(position)
         })
     }
+
+    /** يحدّث الفيديوهات المعروضة. لا يفعل شيئًا إن لم تتغير القائمة (حتى لا يرجع السلايدر للأول). */
+    fun setVideos(list: List<VideoItem>) {
+        if (items.map { it.id } == list.map { it.id }) return
+        items.clear()
+        items.addAll(list)
+        sliderAdapter.notifyDataSetChanged()
+
+        dots.removeAllViews()
+        for (i in items.indices) {
+            dots.addView(View(context), LinearLayout.LayoutParams(dp(7), dp(7)).apply {
+                marginStart = dp(3); marginEnd = dp(3)
+            })
+        }
+        paintDots(0)
+        if (items.isNotEmpty()) pager.setCurrentItem(0, false)
+    }
+
+    fun hasItems(): Boolean = items.isNotEmpty()
 
     private fun paintDots(sel: Int) {
         for (i in 0 until dots.childCount) {
