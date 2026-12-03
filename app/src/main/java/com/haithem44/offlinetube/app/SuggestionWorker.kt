@@ -144,17 +144,18 @@ class SuggestionWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, par
         private const val WORK_NAME = "video_suggestions_work"
         private const val SHORTS_MAX_MS = 180_000L
 
-        /** كل كم ساعة يصل اقتراح (غيّر الرقم كما تريد، الحد الأدنى 15 دقيقة) */
-        private const val INTERVAL_HOURS = 8L
+        /** كل كم دقيقة يصل اقتراح (غيّر الرقم كما تريد، الحد الأدنى 15 دقيقة) */
+        private const val INTERVAL_MINUTES = 25L
         private const val QUIET_FROM = 23   // لا إشعارات من 11 مساءً
         private const val QUIET_TO = 8      // حتى 8 صباحًا
 
         fun schedule(ctx: Context) {
-            val req = PeriodicWorkRequest.Builder(SuggestionWorker::class.java, INTERVAL_HOURS, TimeUnit.HOURS)
-                .setInitialDelay(INTERVAL_HOURS, TimeUnit.HOURS)
+            val req = PeriodicWorkRequest.Builder(SuggestionWorker::class.java, INTERVAL_MINUTES, TimeUnit.MINUTES)
+                .setInitialDelay(INTERVAL_MINUTES, TimeUnit.MINUTES)
                 .build()
+            // UPDATE: إن كان مجدولًا سابقًا بمدة أخرى (8 ساعات) تُستبدل بالمدة الجديدة
             WorkManager.getInstance(ctx.applicationContext)
-                .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, req)
+                .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, req)
         }
     }
 }
