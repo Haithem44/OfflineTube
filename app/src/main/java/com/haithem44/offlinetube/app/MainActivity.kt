@@ -131,6 +131,24 @@ class MainActivity : AppCompatActivity() {
     /** Short = مدته من 1ms إلى 3 دقائق (شاملة). الفيديو ذو المدة 0 (غير مفهرس بعد) لا يُعدّ Short. */
     private fun isShort(v: VideoItem): Boolean = v.duration in 1L..SHORTS_MAX_MS
 
+    /** عدد الفيديوهات في كل دفعة بالسلايدر */
+    private val SLIDER_BATCH = 10
+    /** طابور عشوائي: لا يُعاد فيديو حتى تنتهي كل فيديوهات المكتبة */
+    private val sliderQueue = ArrayList<VideoItem>()
+
+    private fun nextSliderBatch(): List<VideoItem> {
+        val valid = all.filter { !isShort(it) }
+        val validIds = valid.map { it.id }.toSet()
+        sliderQueue.removeAll { it.id !in validIds }
+        if (sliderQueue.size < SLIDER_BATCH) {
+            val inQueue = sliderQueue.map { it.id }.toSet()
+            sliderQueue.addAll(valid.filter { it.id !in inQueue }.shuffled())
+        }
+        val batch = sliderQueue.take(SLIDER_BATCH)
+        sliderQueue.removeAll(batch.toSet())
+        return batch
+    }
+
     private var tab = 0
     private var query = ""
 
@@ -427,7 +445,11 @@ class MainActivity : AppCompatActivity() {
         continueHeader.orientation = LinearLayout.VERTICAL
 
         // ── سلايدر الصور (يظهر فوق الفيديوهات في الرئيسية فقط) ──
-        slider = ImageSlider(this, imageLoader) { openPlayer(it) }
+        slider = ImageSlider(
+            this, imageLoader,
+            { openPlayer(it) },
+            { slider.setVideos(nextSliderBatch(), force = true) }
+        )
 
         val listColumn = LinearLayout(this)
         listColumn.orientation = LinearLayout.VERTICAL
@@ -779,8 +801,8 @@ class MainActivity : AppCompatActivity() {
     private fun applyFilter() {
         if (tab == YT_TAB) return
         // السلايدر يظهر في الصفحة الرئيسية فقط وعند عدم وجود بحث
-        // لقطات من أول 5 فيديوهات (غير Shorts) في مكتبتك
-        slider.setVideos(all.filter { !isShort(it) }.take(5))
+        // أول دفعة فقط؛ بعدها يطلب السلايدر دفعات جديدة بنفسه
+        if (!slider.hasItems() && all.isNotEmpty()) slider.setVideos(nextSliderBatch())
         slider.visibility = if (tab == 0 && query.isBlank() && slider.hasItems()) View.VISIBLE else View.GONE
         shown.clear()
         val q = query.trim().lowercase(Locale.getDefault())
