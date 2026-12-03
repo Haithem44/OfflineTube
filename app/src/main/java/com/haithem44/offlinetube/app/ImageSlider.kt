@@ -27,8 +27,15 @@ import coil.request.videoFrameMillis
 class ImageSlider(
     ctx: Context,
     private val imageLoader: ImageLoader,
-    private val onClick: (VideoItem) -> Unit
+    private val onClick: (VideoItem) -> Unit,
+    /** يُستدعى عند الوصول لآخر صورة: ضع فيه دفعة جديدة من فيديوهات لم تُعرض بعد */
+    private val onNeedMore: () -> Unit
 ) : FrameLayout(ctx) {
+
+    private companion object {
+        /** مدة بقاء كل فيديو: 5 ثوانٍ */
+        const val INTERVAL_MS = 5000L
+    }
 
     private val density = ctx.resources.displayMetrics.density
     private fun dp(v: Int) = (v * density).toInt()
@@ -42,9 +49,14 @@ class ImageSlider(
     private val auto = object : Runnable {
         override fun run() {
             if (items.size > 1) {
-                pager.setCurrentItem((pager.currentItem + 1) % items.size, true)
+                if (pager.currentItem < items.size - 1) {
+                    pager.setCurrentItem(pager.currentItem + 1, true)
+                } else {
+                    // انتهت الدفعة: نطلب فيديوهات جديدة بدل الرجوع للأولى
+                    onNeedMore()
+                }
             }
-            handler.postDelayed(this, 4000)
+            handler.postDelayed(this, INTERVAL_MS)
         }
     }
 
@@ -92,7 +104,8 @@ class ImageSlider(
             val root = h.itemView as FrameLayout
             root.findViewWithTag<TextView>("title").text = v.title
             root.findViewWithTag<ImageView>("img").load(v.uri, imageLoader) {
-                videoFrameMillis(1000)
+                // لقطة من ربع الفيديو (تتجنب الشاشة السوداء في البداية)
+                videoFrameMillis((v.duration / 4).coerceIn(1000L, 60_000L))
                 size(800, 450)
                 placeholder(ColorDrawable(Color.parseColor("#2A2A2A")))
                 error(ColorDrawable(Color.parseColor("#2A2A2A")))
@@ -127,8 +140,8 @@ class ImageSlider(
     }
 
     /** يحدّث الفيديوهات المعروضة. لا يفعل شيئًا إن لم تتغير القائمة (حتى لا يرجع السلايدر للأول). */
-    fun setVideos(list: List<VideoItem>) {
-        if (items.map { it.id } == list.map { it.id }) return
+    fun setVideos(list: List<VideoItem>, force: Boolean = false) {
+        if (!force && items.map { it.id } == list.map { it.id }) return
         items.clear()
         items.addAll(list)
         sliderAdapter.notifyDataSetChanged()
@@ -157,7 +170,7 @@ class ImageSlider(
     private fun start() {
         if (running) return
         running = true
-        handler.postDelayed(auto, 4000)
+        handler.postDelayed(auto, INTERVAL_MS)
     }
 
     private fun stop() {
