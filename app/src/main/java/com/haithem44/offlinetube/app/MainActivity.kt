@@ -388,6 +388,8 @@ class MainActivity : AppCompatActivity() {
         DownloadCenter.init(this)
         try { NewPipe.init(SimpleDownloader()) } catch (_: Exception) {}
         folderPath = prefs.folderPath
+        // عند كل فتح جديد للتطبيق: خلط جديد للقائمة فيظهر فيديو مختلف في الأعلى
+        shuffleNext = savedInstanceState == null
         tab = savedInstanceState?.getInt("tab") ?: prefs.lastTab
         query = savedInstanceState?.getString("query") ?: ""
         pendingOpenId = savedInstanceState?.let { if (it.getBoolean("player_open")) it.getLong("current_id", -1L) else -1L } ?: -1L
@@ -1006,7 +1008,8 @@ class MainActivity : AppCompatActivity() {
                     MediaStore.Video.Media._ID,
                     MediaStore.Video.Media.DISPLAY_NAME,
                     MediaStore.Video.Media.DURATION,
-                    MediaStore.Video.Media.DATA
+                    MediaStore.Video.Media.DATA,
+                    MediaStore.Video.Media.TITLE
                 )
                 val sort = MediaStore.Video.Media.DATE_ADDED + " DESC"
 
@@ -1016,13 +1019,18 @@ class MainActivity : AppCompatActivity() {
                     val tIdx = c.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
                     val dIdx = c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
                     val pIdx = c.getColumnIndex(MediaStore.Video.Media.DATA)
+                    val mIdx = c.getColumnIndex(MediaStore.Video.Media.TITLE)
                     while (c.moveToNext()) {
                         val id = c.getLong(idIdx)
                         // اسم الملف الحقيقي من المسار، بدون الامتداد
                         val path = if (pIdx >= 0) c.getString(pIdx) else null
                         val rawName = if (!path.isNullOrEmpty()) File(path).name
                                       else (c.getString(tIdx) ?: "فيديو")
-                        val title = rawName.substringBeforeLast('.')
+                        val fileTitle = rawName.substringBeforeLast('.')
+                        // إن كان اسم الملف أرقامًا فقط نستخدم عنوان الفيديو المخزّن (إن وُجد)
+                        val numericName = fileTitle.isNotEmpty() && fileTitle.all { ch -> ch.isDigit() || ch == '-' || ch == '_' || ch == ' ' || ch == '.' }
+                        val metaTitle = if (mIdx >= 0) c.getString(mIdx)?.trim() else null
+                        val title = if (numericName && !metaTitle.isNullOrBlank() && metaTitle != fileTitle) metaTitle else fileTitle
                         val dur = c.getLong(dIdx)
                         val uri = ContentUris.withAppendedId(collection, id)
                         result.add(VideoItem(id, title, dur, uri))
