@@ -800,6 +800,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** توحيد النص للبحث: حروف صغيرة، بدون تشكيل، توحيد الهمزات، والرموز _ - . تصير مسافات */
+    private fun normalizeSearch(s: String): String {
+        val sb = StringBuilder(s.length)
+        for (ch in s.lowercase(Locale.getDefault())) {
+            when {
+                ch in '\u064B'..'\u065F' || ch == '\u0640' -> {}          // تشكيل وتطويل
+                ch == 'أ' || ch == 'إ' || ch == 'آ' -> sb.append('ا')
+                ch == 'ى' -> sb.append('ي')
+                ch == 'ة' -> sb.append('ه')
+                ch == '_' || ch == '-' || ch == '.' -> sb.append(' ')
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString().trim().replace(Regex("\\s+"), " ")
+    }
+
     private fun applyFilter() {
         if (tab == YT_TAB) return
         // السلايدر يظهر في الصفحة الرئيسية فقط وعند عدم وجود بحث
@@ -807,8 +823,12 @@ class MainActivity : AppCompatActivity() {
         if (!slider.hasItems() && all.isNotEmpty()) slider.setVideos(nextSliderBatch())
         slider.visibility = if (tab == 0 && query.isBlank() && slider.hasItems()) View.VISIBLE else View.GONE
         shown.clear()
-        val q = query.trim().lowercase(Locale.getDefault())
-        val filtered = if (q.isEmpty()) all else all.filter { it.title.lowercase(Locale.getDefault()).contains(q) }
+        // بحث بكلمات متفرقة: كل الكلمات يجب أن تكون موجودة في العنوان بأي ترتيب
+        val words = normalizeSearch(query).split(' ').filter { it.isNotEmpty() }
+        val filtered = if (words.isEmpty()) all else all.filter { v ->
+            val t = normalizeSearch(v.title)
+            words.all { t.contains(it) }
+        }
         // Shorts (≤ 3 دقائق) تظهر في تبويب Shorts فقط، وما زاد عنها يظهر في باقي التبويبات
         val base = if (tab == SHORTS_TAB) filtered.filter { isShort(it) } else filtered.filter { !isShort(it) }
         when (tab) {
@@ -1327,10 +1347,11 @@ class MainActivity : AppCompatActivity() {
                     if (e1.x < w / 2f) {
                         val lp = window.attributes
                         val cur = if (lp.screenBrightness < 0f) 0.5f else lp.screenBrightness
-                        val nb = (cur + dy / h).coerceIn(0.05f, 1f)
+                        // أقل سطوع 1% (كان 5%)
+                        val nb = (cur + dy / h).coerceIn(0.01f, 1f)
                         lp.screenBrightness = nb
                         window.attributes = lp
-                        hud("🔆 السطوع " + (nb * 100).toInt() + "%")
+                        hud("🔆 السطوع " + Math.round(nb * 100) + "%")
                     } else {
                         val cur = player?.volume ?: 1f
                         val nv = (cur + dy / h).coerceIn(0f, 1f)
