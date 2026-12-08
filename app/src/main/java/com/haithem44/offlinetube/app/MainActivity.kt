@@ -70,7 +70,10 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -313,6 +316,7 @@ class MainActivity : AppCompatActivity() {
             videoW = videoSize.width; videoH = videoSize.height
             if (videoH > 0) {
                 aspectLayout.setAspectRatio(videoW.toFloat() / videoH.toFloat())
+                if (videoW >= 3840 || videoH >= 2160) hud("4K  ${videoW}×${videoH}")
             }
         }
     }
@@ -1542,6 +1546,7 @@ class MainActivity : AppCompatActivity() {
         try { stopService(Intent(this, PlaybackService::class.java)) } catch (_: Exception) {}
     }
 
+    @androidx.annotation.OptIn(UnstableApi::class)
     private fun openPlayer(v: VideoItem) {
         current = v
         playerTitle.text = titleFor(v)
@@ -1559,7 +1564,20 @@ class MainActivity : AppCompatActivity() {
         playPause.setImageDrawable(pauseDrawable)
         speedIdx = 2; speedBtn.text = "1x"
 
-        val p = player ?: ExoPlayer.Builder(this)
+        // 4K: بلا حدود على الدقة/البت ريت + فك ترميز بديل إذا فشل الأساسي
+        val renderers = DefaultRenderersFactory(this).setEnableDecoderFallback(true)
+        val selector = DefaultTrackSelector(this).apply {
+            setParameters(
+                buildUponParameters()
+                    .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
+                    .setMaxVideoBitrate(Int.MAX_VALUE)
+                    .setExceedVideoConstraintsIfNecessary(true)
+                    .setExceedRendererCapabilitiesIfNecessary(true)
+            )
+        }
+
+        val p = player ?: ExoPlayer.Builder(this, renderers)
+            .setTrackSelector(selector)
             .setSeekBackIncrementMs(10_000L)
             .setSeekForwardIncrementMs(10_000L)
             .setAudioAttributes(
