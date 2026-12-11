@@ -125,6 +125,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var ytTab: YoutubeTab
     private lateinit var ytPanel: FrameLayout
     private lateinit var slider: ImageSlider
+    private lateinit var shortsSlider: ImageSlider
     private val YT_TAB = 5
     private val SHORTS_TAB = 4
 
@@ -138,6 +139,8 @@ class MainActivity : AppCompatActivity() {
     private val SLIDER_BATCH = 10
     /** طابور عشوائي: لا يُعاد فيديو حتى تنتهي كل فيديوهات المكتبة */
     private val sliderQueue = ArrayList<VideoItem>()
+    /** طابور عشوائي للشورتس: لا يتكرر فيديو حتى تنتهي كل الشورتس */
+    private val shortsQueue = ArrayList<VideoItem>()
 
     private fun nextSliderBatch(): List<VideoItem> {
         val valid = all.filter { !isShort(it) }
@@ -149,6 +152,19 @@ class MainActivity : AppCompatActivity() {
         }
         val batch = sliderQueue.take(SLIDER_BATCH)
         sliderQueue.removeAll(batch.toSet())
+        return batch
+    }
+
+    private fun nextShortsBatch(): List<VideoItem> {
+        val valid = all.filter { isShort(it) }
+        val validIds = valid.map { it.id }.toSet()
+        shortsQueue.removeAll { it.id !in validIds }
+        if (shortsQueue.size < SLIDER_BATCH) {
+            val inQueue = shortsQueue.map { it.id }.toSet()
+            shortsQueue.addAll(valid.filter { it.id !in inQueue }.shuffled())
+        }
+        val batch = shortsQueue.take(SLIDER_BATCH)
+        shortsQueue.removeAll(batch.toSet())
         return batch
     }
 
@@ -457,11 +473,22 @@ class MainActivity : AppCompatActivity() {
             { slider.setVideos(nextSliderBatch(), force = true) }
         )
 
+        // ── سلايدر الشورتس (يظهر فوق الفيديوهات في تبويب Shorts فقط) ──
+        shortsSlider = ImageSlider(
+            this, imageLoader,
+            { openPlayer(it) },
+            { shortsSlider.setVideos(nextShortsBatch(), force = true) }
+        )
+
         val listColumn = LinearLayout(this)
         listColumn.orientation = LinearLayout.VERTICAL
         listColumn.addView(slider, LinearLayout.LayoutParams(-1, dp(170)).apply {
             setMargins(dp(8), dp(8), dp(8), dp(4))
         })
+        listColumn.addView(shortsSlider, LinearLayout.LayoutParams(-1, dp(170)).apply {
+            setMargins(dp(8), dp(8), dp(8), dp(4))
+        })
+        shortsSlider.visibility = View.GONE
         listColumn.addView(continueHeader, LinearLayout.LayoutParams(-1, -2))
         listColumn.addView(recycler, LinearLayout.LayoutParams(-1, 0, 1f))
 
@@ -804,48 +831,101 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** توحيد النص للبحث: حروف صغيرة، بدون تشكيل، توحيد الهمزات، والرموز _ - . تصير مسافات */
+    /** توحيد النص: حروف صغيرة، بدون تشكيل/تطويل، توحيد الهمزات والياء والهاء والواو،
+     *  الأرقام العربية/الفارسية → إنجليزية، وأي رمز غير حرف/رقم يصير مسافة */
     private fun normalizeSearch(s: String): String {
         val sb = StringBuilder(s.length)
         for (ch in s.lowercase(Locale.getDefault())) {
             when {
-                ch in '\u064B'..'\u065F' || ch == '\u0640' -> {}          // تشكيل وتطويل
-                ch == 'أ' || ch == 'إ' || ch == 'آ' -> sb.append('ا')
-                ch == 'ى' -> sb.append('ي')
+                ch in '\u064B'..'\u065F' || ch == '\u0640' || ch == '\u0670' -> {}
+                ch == 'أ' || ch == 'إ' || ch == 'آ' || ch == 'ٱ' -> sb.append('ا')
+                ch == 'ى' || ch == 'ئ' -> sb.append('ي')
                 ch == 'ة' -> sb.append('ه')
-                ch == '_' || ch == '-' || ch == '.' -> sb.append(' ')
-                else -> sb.append(ch)
+                ch == 'ؤ' -> sb.append('و')
+                ch in '\u0660'..'\u0669' -> sb.append('0' + (ch - '\u0660'))
+                ch in '\u06F0'..'\u06F9' -> sb.append('0' + (ch - '\u06F0'))
+                ch.isLetterOrDigit() -> sb.append(ch)
+                else -> sb.append(' ')
             }
         }
         return sb.toString().trim().replace(Regex("\\s+"), " ")
     }
 
+    /** درجة التطابق: 0 = لا يطابق. كلما زادت كان أدق (جملة > كلمات كاملة > أجزاء كلمات > حروف متصلة) */
+    private fun searchScore(titleNorm: String, phrase: String, words: List<String>): Int {
+        if (phrase.isEmpty()) return 1
+        if (titleNorm == phrase) return 1000
+        val tWords = titleNorm.split(' ')
+        // 1) الجملة كاملة كما كتبها المستخدم
+        val idx = titleNorm.indexOf(phrase)
+        if (idx >= 0) {
+            var s = 800
+            if (idx == 0) s += 100
+            val before = idx == 0 || titleNorm[idx - 1] == ' '
+            val endPos = idx + phrase.length
+            val after = endPos == titleNorm.length || titleNorm[endPos] == ' '
+            if (before && after) s += 60   // كلمات كاملة وليس جزءًا من كلمة
+            return s
+        }
+        // 2) كل الكلمات موجودة بأي ترتيب
+        if (words.all { titleNorm.contains(it) }) {
+            val whole = words.count { it in tWords }
+            val prefix = words.count { w -> tWords.any { it.startsWith(w) } }
+            return 400 + whole * 40 + prefix * 15
+        }
+        // 3) مطابقة بالحرف مع تجاهل المسافات (مثل "مقطع جديد" = "مقطعجديد")
+        val compactT = titleNorm.replace(" ", "")
+        val compactQ = phrase.replace(" ", "")
+        if (compactQ.length >= 2 && compactT.contains(compactQ)) return 300
+        return 0
+    }
+
     private fun applyFilter() {
         if (tab == YT_TAB) return
-        // السلايدر يظهر في الصفحة الرئيسية فقط وعند عدم وجود بحث
-        // أول دفعة فقط؛ بعدها يطلب السلايدر دفعات جديدة بنفسه
-        if (!slider.hasItems() && all.isNotEmpty()) slider.setVideos(nextSliderBatch())
-        slider.visibility = if (tab == 0 && query.isBlank() && slider.hasItems()) View.VISIBLE else View.GONE
+        val searching = query.isNotBlank()
+
+        // أول دفعة فقط؛ بعدها يطلب كل سلايدر دفعاته الجديدة بنفسه
+        if (!slider.hasItems() && all.any { !isShort(it) }) slider.setVideos(nextSliderBatch())
+        if (!shortsSlider.hasItems() && all.any { isShort(it) }) shortsSlider.setVideos(nextShortsBatch())
+        // السلايدر العادي في الرئيسية، وسلايدر الشورتس في تبويب Shorts، ويختفيان أثناء البحث
+        slider.visibility = if (tab == 0 && !searching && slider.hasItems()) View.VISIBLE else View.GONE
+        shortsSlider.visibility = if (tab == SHORTS_TAB && !searching && shortsSlider.hasItems()) View.VISIBLE else View.GONE
+
         shown.clear()
-        // بحث بكلمات متفرقة: كل الكلمات يجب أن تكون موجودة في العنوان بأي ترتيب
-        val words = normalizeSearch(query).split(' ').filter { it.isNotEmpty() }
-        val filtered = if (words.isEmpty()) all else all.filter { v ->
-            val t = normalizeSearch(v.title)
-            words.all { t.contains(it) }
+        val phrase = normalizeSearch(query)
+        val words = phrase.split(' ').filter { it.isNotEmpty() }
+        val scores = HashMap<Long, Int>()
+        val filtered = if (!searching) all else all.filter { v ->
+            val s = searchScore(normalizeSearch(v.title), phrase, words)
+            if (s > 0) scores[v.id] = s
+            s > 0
         }
-        // Shorts (≤ 3 دقائق) تظهر في تبويب Shorts فقط، وما زاد عنها يظهر في باقي التبويبات
-        val base = if (tab == SHORTS_TAB) filtered.filter { isShort(it) } else filtered.filter { !isShort(it) }
+        // الشورتس: في تبويبها فقط عند عدم البحث. عند البحث تدخل الشورتس في كل التبويبات
+        val base = when {
+            tab == SHORTS_TAB -> filtered.filter { isShort(it) }
+            searching -> filtered
+            else -> filtered.filter { !isShort(it) }
+        }
+        val ordered: List<VideoItem> = when {
+            tab == 2 && searching -> base.sortedWith(
+                compareByDescending<VideoItem> { scores[it.id] ?: 0 }.thenByDescending { it.duration }
+            )
+            tab == 2 -> base.sortedByDescending { it.duration }
+            searching -> base.sortedByDescending { scores[it.id] ?: 0 }   // ترتيب ثابت للمتساوي
+            else -> base
+        }
         when (tab) {
-            0 -> shown.addAll(base)
-            1 -> shown.addAll(base.filter { val pos = store.getPosition(it.id); pos > 0L && pos < it.duration })
-            2 -> shown.addAll(base.sortedByDescending { it.duration })
-            3 -> shown.addAll(base.filter { store.isWatched(it.id) })
-            SHORTS_TAB -> shown.addAll(base)
+            0, SHORTS_TAB -> shown.addAll(ordered)
+            1 -> shown.addAll(ordered.filter { val pos = store.getPosition(it.id); pos > 0L && pos < it.duration })
+            2 -> shown.addAll(ordered)
+            3 -> shown.addAll(ordered.filter { store.isWatched(it.id) })
         }
         updateContinueHeader()
         adapter.submitList(shown.map { VideoRow(it, store.getPosition(it.id), store.isWatched(it.id)) })
         emptyText.text = if (shown.isEmpty()) {
-            if (folderPath.isEmpty()) "اختر مجلداً أولاً من أيقونة 📁" else if (tab == 1) "لا توجد فيديوهات قيد المشاهدة" else "لا توجد فيديوهات"
+            if (folderPath.isEmpty()) "اختر مجلداً أولاً من أيقونة 📁"
+            else if (searching) "لا توجد نتائج لـ \"$query\""
+            else if (tab == 1) "لا توجد فيديوهات قيد المشاهدة" else "لا توجد فيديوهات"
         } else ""
         emptyText.visibility = if (shown.isEmpty()) View.VISIBLE else View.GONE
         updateNavForTab()
@@ -1079,6 +1159,11 @@ class MainActivity : AppCompatActivity() {
                     if (!loadedOnce || ordered != all || didShuffle) {
                         all.clear(); all.addAll(ordered)
                         loadedOnce = true
+                        // عند التحديث: دفعات جديدة للسلايدرين (الرئيسية + الشورتس)
+                        if (didShuffle) {
+                            slider.setVideos(nextSliderBatch(), force = true)
+                            shortsSlider.setVideos(nextShortsBatch(), force = true)
+                        }
                         applyFilter()
                         if (didShuffle) recycler.scrollToPosition(0)
                     }
