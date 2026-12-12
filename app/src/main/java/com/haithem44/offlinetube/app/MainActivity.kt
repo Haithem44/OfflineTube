@@ -174,6 +174,14 @@ class MainActivity : AppCompatActivity() {
     private var tab = 0
     private var query = ""
 
+    // ── البحث الذكي (SmartSearch.kt) ──
+    private val smart = SmartSearch()
+    private lateinit var suggest: SearchSuggest
+    private val searchRunnable = Runnable {
+        applyFilter()
+        if (::suggest.isInitialized) suggest.update(query)
+    }
+
     private lateinit var refreshBar: TextView
     private var refreshing = false
     private var refreshStartedAt = 0L
@@ -796,9 +804,17 @@ class MainActivity : AppCompatActivity() {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: Editable?) {
                 query = s?.toString() ?: ""
-                applyFilter()
+                ui.removeCallbacks(searchRunnable)
+                // الفراغ فورًا، والكتابة بتأخير 200ms (Debounce)
+                if (query.isBlank()) searchRunnable.run() else ui.postDelayed(searchRunnable, 200)
             }
         })
+        suggest = SearchSuggest(
+            this, searchBox, smart, SearchHistory(this),
+            { all },
+            { tab != YT_TAB && playerRoot.visibility != View.VISIBLE },
+            fontRegular
+        )
         top.addView(searchBox, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
         return top
     }
@@ -930,55 +946,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** توحيد النص: حروف صغيرة، بدون تشكيل/تطويل، توحيد الهمزات والياء والهاء والواو،
-     *  الأرقام العربية/الفارسية → إنجليزية، وأي رمز غير حرف/رقم يصير مسافة */
-    private fun normalizeSearch(s: String): String {
-        val sb = StringBuilder(s.length)
-        for (ch in s.lowercase(Locale.getDefault())) {
-            when {
-                ch in '\u064B'..'\u065F' || ch == '\u0640' || ch == '\u0670' -> {}
-                ch == 'أ' || ch == 'إ' || ch == 'آ' || ch == 'ٱ' -> sb.append('ا')
-                ch == 'ى' || ch == 'ئ' -> sb.append('ي')
-                ch == 'ة' -> sb.append('ه')
-                ch == 'ؤ' -> sb.append('و')
-                ch in '\u0660'..'\u0669' -> sb.append('0' + (ch - '\u0660'))
-                ch in '\u06F0'..'\u06F9' -> sb.append('0' + (ch - '\u06F0'))
-                ch.isLetterOrDigit() -> sb.append(ch)
-                else -> sb.append(' ')
-            }
-        }
-        return sb.toString().trim().replace(Regex("\\s+"), " ")
-    }
-
-    /** درجة التطابق: 0 = لا يطابق. كلما زادت كان أدق (جملة > كلمات كاملة > أجزاء كلمات > حروف متصلة) */
-    private fun searchScore(titleNorm: String, phrase: String, words: List<String>): Int {
-        if (phrase.isEmpty()) return 1
-        if (titleNorm == phrase) return 1000
-        val tWords = titleNorm.split(' ')
-        // 1) الجملة كاملة كما كتبها المستخدم
-        val idx = titleNorm.indexOf(phrase)
-        if (idx >= 0) {
-            var s = 800
-            if (idx == 0) s += 100
-            val before = idx == 0 || titleNorm[idx - 1] == ' '
-            val endPos = idx + phrase.length
-            val after = endPos == titleNorm.length || titleNorm[endPos] == ' '
-            if (before && after) s += 60   // كلمات كاملة وليس جزءًا من كلمة
-            return s
-        }
-        // 2) كل الكلمات موجودة بأي ترتيب
-        if (words.all { titleNorm.contains(it) }) {
-            val whole = words.count { it in tWords }
-            val prefix = words.count { w -> tWords.any { it.startsWith(w) } }
-            return 400 + whole * 40 + prefix * 15
-        }
-        // 3) مطابقة بالحرف مع تجاهل المسافات (مثل "مقطع جديد" = "مقطعجديد")
-        val compactT = titleNorm.replace(" ", "")
-        val compactQ = phrase.replace(" ", "")
-        if (compactQ.length >= 2 && compactT.contains(compactQ)) return 300
-        return 0
-    }
-
     private fun applyFilter() {
         if (tab == YT_TAB) return
         val searching = query.isNotBlank()
@@ -991,11 +958,11 @@ class MainActivity : AppCompatActivity() {
         shortsSlider.visibility = if (tab == SHORTS_TAB && !searching && shortsSlider.hasItems()) View.VISIBLE else View.GONE
 
         shown.clear()
-        val phrase = normalizeSearch(query)
-        val words = phrase.split(' ').filter { it.isNotEmpty() }
+        // البحث الذكي: جذور الكلمات + أخطاء إملائية + مرادفات + ترتيب بالأهمية
+        val sq = if (searching) smart.prepareQuery(query) else null
         val scores = HashMap<Long, Int>()
-        val filtered = if (!searching) all else all.filter { v ->
-            val s = searchScore(normalizeSearch(v.title), phrase, words)
+        val filtered = if (sq == null) all else all.filter { v ->
+            val s = smart.score(v.id, v.title, sq)
             if (s > 0) scores[v.id] = s
             s > 0
         }
@@ -1257,6 +1224,7 @@ class MainActivity : AppCompatActivity() {
                     // لا نعيد بناء القائمة إن لم يتغير شيء (يمنع الوميض)
                     if (!loadedOnce || ordered != all || didShuffle) {
                         all.clear(); all.addAll(ordered)
+                        smart.retain(all.map { it.id }.toHashSet())
                         loadedOnce = true
                         // عند التحديث: دفعات جديدة للسلايدرين (الرئيسية + الشورتس)
                         if (didShuffle) {
@@ -1961,6 +1929,7 @@ class MainActivity : AppCompatActivity() {
     @androidx.annotation.OptIn(UnstableApi::class)
     private fun openPlayer(v: VideoItem) {
         current = v
+        suggest.commit(query)
         playerTitle.text = titleFor(v)
         commentsOpen = false
         commentsPanel.visibility = View.GONE
@@ -2202,6 +2171,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        ui.removeCallbacks(searchRunnable)
+        if (::suggest.isInitialized) suggest.dismiss()
         ui.removeCallbacks(dlTicker)
         ui.removeCallbacks(ticker)
         sleepRunnable?.let { ui.removeCallbacks(it) }   // [ميزة 3]
