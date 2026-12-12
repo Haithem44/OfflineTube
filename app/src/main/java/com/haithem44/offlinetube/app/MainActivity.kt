@@ -16,6 +16,7 @@ import android.database.ContentObserver
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
+import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -43,6 +44,7 @@ import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
@@ -483,6 +485,7 @@ class MainActivity : AppCompatActivity() {
         )
         adapter = VideoAdapter(style, imageLoader, { openPlayer(it) }, { showDeleteDialog(it) })
         recycler.adapter = adapter
+        setup3dList()
 
         continueHeader = LinearLayout(this)
         continueHeader.orientation = LinearLayout.VERTICAL
@@ -510,6 +513,15 @@ class MainActivity : AppCompatActivity() {
             setMargins(dp(8), dp(8), dp(8), dp(4))
         })
         shortsSlider.visibility = View.GONE
+        // 3D: السلايدرات ترتفع عن الصفحة بظل وزوايا مدوّرة
+        listColumn.clipChildren = false
+        for (sv in listOf<View>(slider, shortsSlider)) {
+            sv.elevation = dp(10).toFloat()
+            sv.outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(16).toFloat()) }
+            }
+            sv.clipToOutline = true
+        }
         listColumn.addView(continueHeader, LinearLayout.LayoutParams(-1, -2))
         listColumn.addView(recycler, LinearLayout.LayoutParams(-1, 0, 1f))
 
@@ -638,6 +650,72 @@ class MainActivity : AppCompatActivity() {
         sIcon.scaleX = 0.7f; sIcon.scaleY = 0.7f
         sIcon.animate().scaleX(1f).scaleY(1f).setDuration(500).setInterpolator(DecelerateInterpolator()).start()
         ui.postDelayed({ splash.animate().alpha(0f).setDuration(350).withEndAction { rootFrame.removeView(splash) }.start() }, 900)
+    }
+
+    // ───────────── تأثير 3D لبطاقات الفيديو ─────────────
+    // تميل البطاقة حسب بعدها عن وسط القائمة (مثل أسطوانة) وتميل نحو إصبعك عند اللمس
+    private var pressedRow: View? = null
+    private val tiltScroll = 12f   // درجات الميل حسب الموضع؛ اجعلها سالبة لعكس الاتجاه
+    private val tiltTouch = 7f     // درجات الميل عند اللمس
+
+    private fun apply3D(child: View) {
+        val h = recycler.height.toFloat()
+        if (h <= 0f || child.width == 0) return
+        val off = ((child.top + child.height / 2f - h / 2f) / (h / 2f)).coerceIn(-1f, 1f)
+        child.cameraDistance = 9000f * resources.displayMetrics.density
+        child.pivotX = child.width / 2f
+        child.pivotY = child.height / 2f
+        child.rotationX = off * tiltScroll
+        if (child !== pressedRow) {
+            val sc = 1f - Math.abs(off) * 0.05f
+            child.rotationY = 0f; child.scaleX = sc; child.scaleY = sc
+        }
+    }
+
+    private fun tiltToTouch(child: View, x: Float) {
+        val nx = ((x - child.left) / child.width.toFloat() - 0.5f) * 2f
+        pressedRow = child
+        child.animate().cancel()
+        child.animate().rotationY(nx * tiltTouch).scaleX(0.96f).scaleY(0.96f).setDuration(120).start()
+    }
+
+    private fun releaseTouch() {
+        val c = pressedRow ?: return
+        pressedRow = null
+        c.animate().cancel()
+        c.animate().rotationY(0f).setDuration(180).withEndAction { apply3D(c) }.start()
+    }
+
+    private fun setup3dList() {
+        recycler.clipChildren = false
+        recycler.addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
+            override fun onChildViewAttachedToWindow(view: View) { view.post { apply3D(view) } }
+            override fun onChildViewDetachedFromWindow(view: View) {
+                view.animate().cancel()
+                view.rotationX = 0f; view.rotationY = 0f; view.scaleX = 1f; view.scaleY = 1f
+                if (pressedRow === view) pressedRow = null
+            }
+        })
+        recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                for (i in 0 until rv.childCount) apply3D(rv.getChildAt(i))
+            }
+            override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) releaseTouch()
+            }
+        })
+        recycler.addOnItemTouchListener(object : RecyclerView.SimpleOnItemTouchListener() {
+            override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> rv.findChildViewUnder(e.x, e.y)?.let { tiltToTouch(it, e.x) }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> releaseTouch()
+                }
+                return false
+            }
+        })
+        recycler.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            for (i in 0 until recycler.childCount) apply3D(recycler.getChildAt(i))
+        }
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
