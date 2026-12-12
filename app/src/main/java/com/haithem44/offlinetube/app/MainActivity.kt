@@ -302,6 +302,17 @@ class MainActivity : AppCompatActivity() {
     private val hideHud = Runnable { hudText.visibility = View.GONE }
     private val hideUnlock = Runnable { if (locked) unlockBtn.visibility = View.GONE }
 
+    // ── [ميزة 2] التشغيل التلقائي للتالي / التكرار ──
+    // 0 = إيقاف، 1 = التالي تلقائياً، 2 = تكرار الفيديو
+    private var endMode = 1
+    private val endIcons = arrayOf("⏹", "⏭", "🔂")
+    private val endLabels = arrayOf("إيقاف بعد الانتهاء", "تشغيل التالي تلقائياً", "تكرار الفيديو")
+    private lateinit var endModeBtn: TextView
+
+    // ── [ميزة 3] مؤقت النوم ──
+    private lateinit var sleepBtn: TextView
+    private var sleepRunnable: Runnable? = null
+
     /** عنوان المشغّل: يضيف علامة "تمت المشاهدة" إذا كان الفيديو مشاهدًا */
     private fun titleFor(v: VideoItem): String =
         if (store.isWatched(v.id)) "✓ تمت المشاهدة • ${v.title}" else v.title
@@ -319,6 +330,13 @@ class MainActivity : AppCompatActivity() {
                 current?.let {
                     saveProgress(p, it)
                     playerTitle.text = "✓ تمت المشاهدة • ${it.title}"
+                    // [ميزة 2] ماذا نفعل عند انتهاء الفيديو
+                    when (endMode) {
+                        1 -> ui.postDelayed({
+                            if (current?.id == it.id && player?.playbackState == Player.STATE_ENDED) playAdjacent(1)
+                        }, 800)
+                        2 -> { p.seekTo(0); p.play() }
+                    }
                 }
             }
         }
@@ -1234,13 +1252,7 @@ class MainActivity : AppCompatActivity() {
         playerTitle.isSingleLine = true; playerTitle.ellipsize = android.text.TextUtils.TruncateAt.END
         topBar.addView(playerTitle, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
 
-        unlockBtn = ImageButton(this)
-        unlockBtn.setImageDrawable(IconDrawable(IconDrawable.UNLOCK, Color.WHITE))
-        unlockBtn.background = null
-        unlockBtn.visibility = View.GONE
-        unlockBtn.contentDescription = "فتح القفل"
-        unlockBtn.setOnClickListener { buzz(it); unlockPlayer() }
-        topBar.addView(unlockBtn, LinearLayout.LayoutParams(dp(40), dp(40)))
+        // [ميزة 1] زر فتح القفل لم يعد في شريط العنوان؛ صار زرًا عائمًا في وسط الشاشة (يُضاف بعد controls)
 
         controls.addView(topBar, LinearLayout.LayoutParams(-1, -2))
 
@@ -1320,6 +1332,36 @@ class MainActivity : AppCompatActivity() {
         speedBtn.setOnClickListener { buzz(it); cycleSpeed() }
         timeRow.addView(speedBtn)
 
+        // ── [ميزة 1] زر القفل 🔒 ──
+        val lockBtn = TextView(this)
+        lockBtn.text = "🔒"; lockBtn.textSize = 16f; lockBtn.gravity = Gravity.CENTER
+        lockBtn.setPadding(dp(10), dp(4), dp(10), dp(4))
+        lockBtn.background = GradientDrawable().apply {
+            setColor(Color.parseColor("#44FFFFFF")); cornerRadius = dp(12).toFloat()
+        }
+        lockBtn.setOnClickListener { buzz(it); lockPlayer() }
+        timeRow.addView(lockBtn, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+
+        // ── [ميزة 2] زر وضع نهاية الفيديو (إيقاف / التالي / تكرار) ──
+        endModeBtn = TextView(this)
+        endModeBtn.text = endIcons[endMode]; endModeBtn.textSize = 16f; endModeBtn.gravity = Gravity.CENTER
+        endModeBtn.setPadding(dp(10), dp(4), dp(10), dp(4))
+        endModeBtn.background = GradientDrawable().apply {
+            setColor(Color.parseColor("#44FFFFFF")); cornerRadius = dp(12).toFloat()
+        }
+        endModeBtn.setOnClickListener { buzz(it); cycleEndMode() }
+        timeRow.addView(endModeBtn, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+
+        // ── [ميزة 3] زر مؤقت النوم 😴 ──
+        sleepBtn = TextView(this)
+        sleepBtn.text = "😴"; sleepBtn.textSize = 16f; sleepBtn.gravity = Gravity.CENTER
+        sleepBtn.setPadding(dp(10), dp(4), dp(10), dp(4))
+        sleepBtn.background = GradientDrawable().apply {
+            setColor(Color.parseColor("#44FFFFFF")); cornerRadius = dp(12).toFloat()
+        }
+        sleepBtn.setOnClickListener { buzz(it); showSleepDialog() }
+        timeRow.addView(sleepBtn, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+
         commentBadge = TextView(this)
         commentBadge.text = "💬"; commentBadge.textSize = 16f; commentBadge.gravity = Gravity.CENTER
         commentBadge.setPadding(dp(10), dp(4), dp(10), dp(4))
@@ -1366,6 +1408,17 @@ class MainActivity : AppCompatActivity() {
         controls.addView(bottomBar, LinearLayout.LayoutParams(-1, -2))
 
         playerRoot.addView(controls, FrameLayout.LayoutParams(-1, -1))
+
+        // ── [ميزة 1] زر فتح القفل العائم (يظهر فقط أثناء القفل) ──
+        unlockBtn = ImageButton(this)
+        unlockBtn.setImageDrawable(IconDrawable(IconDrawable.UNLOCK, Color.WHITE))
+        unlockBtn.background = GradientDrawable().apply {
+            setColor(Color.parseColor("#88000000")); shape = GradientDrawable.OVAL
+        }
+        unlockBtn.visibility = View.GONE
+        unlockBtn.contentDescription = "فتح القفل"
+        unlockBtn.setOnClickListener { buzz(it); unlockPlayer() }
+        playerRoot.addView(unlockBtn, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER))
 
         commentsPanel = LinearLayout(this)
         commentsPanel.orientation = LinearLayout.VERTICAL
@@ -1463,7 +1516,12 @@ class MainActivity : AppCompatActivity() {
             override fun onDown(e: MotionEvent): Boolean = true
         })
 
+        // [ميزة 1] أثناء القفل: نبتلع كل اللمسات ونُظهر زر الفتح فقط
         gestureOverlay.setOnTouchListener { v, e ->
+            if (locked) {
+                if (e.action == MotionEvent.ACTION_UP) showUnlockBtn()
+                return@setOnTouchListener true
+            }
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> { gestureMode = 0; v.performClick() }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { gestureMode = 0; ui.postDelayed(hideHud, 800) }
@@ -1479,6 +1537,7 @@ class MainActivity : AppCompatActivity() {
 
     /** يُظهر عناصر التحكم وبيانات الفيديو (يلغي أي حركة إخفاء جارية حتى لا تبقى مخفية) */
     private fun showControls() {
+        if (locked) return   // [ميزة 1] لا تظهر الأزرار أثناء القفل
         controls.animate().cancel()
         controls.visibility = View.VISIBLE
         controls.animate().alpha(1f).setDuration(150).start()
@@ -1503,10 +1562,63 @@ class MainActivity : AppCompatActivity() {
         ui.postDelayed(hideUnlock, 2500)
     }
 
+    // ───────────── [ميزة 1] القفل ─────────────
+
+    private fun lockPlayer() {
+        locked = true
+        commentsOpen = false
+        commentsPanel.visibility = View.GONE
+        ui.removeCallbacks(hideControlsRunnable)
+        controls.animate().cancel()
+        controls.alpha = 0f
+        controls.visibility = View.INVISIBLE
+        hud("🔒 الشاشة مقفلة، المس الشاشة لإظهار زر الفتح")
+        showUnlockBtn()
+    }
+
     private fun unlockPlayer() {
         locked = false
+        ui.removeCallbacks(hideUnlock)
         unlockBtn.visibility = View.GONE
         gestureOverlay.visibility = View.VISIBLE
+        showControls()
+    }
+
+    // ───────────── [ميزة 2] وضع نهاية الفيديو ─────────────
+
+    private fun cycleEndMode() {
+        endMode = (endMode + 1) % 3
+        endModeBtn.text = endIcons[endMode]
+        hud(endIcons[endMode] + " " + endLabels[endMode])
+        showControls()
+    }
+
+    // ───────────── [ميزة 3] مؤقت النوم ─────────────
+
+    private fun showSleepDialog() {
+        val labels = arrayOf("إيقاف المؤقت", "15 دقيقة", "30 دقيقة", "45 دقيقة", "60 دقيقة", "90 دقيقة")
+        val mins = intArrayOf(0, 15, 30, 45, 60, 90)
+        AlertDialog.Builder(this)
+            .setTitle("مؤقت النوم")
+            .setItems(labels) { _, i -> setSleepTimer(mins[i]) }
+            .show()
+    }
+
+    private fun setSleepTimer(min: Int) {
+        sleepRunnable?.let { ui.removeCallbacks(it) }
+        sleepRunnable = null
+        sleepBtn.text = "😴"
+        if (min == 0) { hud("تم إيقاف المؤقت"); return }
+        val r = Runnable {
+            player?.pause()
+            sleepRunnable = null
+            sleepBtn.text = "😴"
+            Toast.makeText(this, "تم إيقاف الفيديو بمؤقت النوم", Toast.LENGTH_LONG).show()
+        }
+        sleepRunnable = r
+        ui.postDelayed(r, min * 60_000L)
+        sleepBtn.text = "😴$min"
+        hud("سيتوقف الفيديو بعد $min دقيقة")
     }
 
     /** أيقونة السابق/التالي: مثلث + شريط (مرسومة بالكود، لا تحتاج ملفات صور) */
@@ -1716,6 +1828,10 @@ class MainActivity : AppCompatActivity() {
         current = null
         commentsPanel.visibility = View.GONE
         commentsOpen = false
+        // [ميزة 1] إلغاء القفل  [ميزة 3] إلغاء مؤقت النوم
+        locked = false
+        unlockBtn.visibility = View.GONE
+        setSleepTimer(0)
         stopPlaybackService()
         applyFilter()
     }
@@ -1873,6 +1989,7 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
         ui.removeCallbacks(dlTicker)
         ui.removeCallbacks(ticker)
+        sleepRunnable?.let { ui.removeCallbacks(it) }   // [ميزة 3]
         pool.shutdown()
         ui.removeCallbacks(observerReload)
         try { contentResolver.unregisterContentObserver(mediaObserver) } catch (_: Exception) {}
