@@ -8,10 +8,14 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
-import android.widget.ArrayAdapter
+import android.widget.BaseAdapter
 import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.ListPopupWindow
 import android.widget.TextView
+import coil.ImageLoader
+import coil.request.ImageRequest
 import java.util.Locale
 
 /**
@@ -287,12 +291,15 @@ class SearchSuggest(
     private val history: SearchHistory,
     private val videos: () -> List<VideoItem>,
     private val allowed: () -> Boolean,
-    private val font: Typeface
+    private val font: Typeface,
+    private val imageLoader: ImageLoader
 ) {
     private val d = ctx.resources.displayMetrics.density
     private val clearLabel = "🗑  مسح سجل البحث"
     private var popup: ListPopupWindow? = null
     private var items: List<String> = emptyList()
+    /** فيديو كل اقتراح (لعرض صورته). سجل البحث ليس له صور */
+    private var thumbs: Map<String, VideoItem> = emptyMap()
     private var ignoreNext = false
 
     init {
@@ -330,6 +337,7 @@ class SearchSuggest(
         if (!allowed() || !anchor.hasFocus()) { dismiss(); return }
 
         val list = ArrayList<String>()
+        val found = HashMap<String, VideoItem>()
         val q = if (query.isBlank()) null else engine.prepareQuery(query)
         if (q == null) {
             list.addAll(history.items(6))
@@ -340,31 +348,64 @@ class SearchSuggest(
                 .map { it to engine.score(it.id, it.title, q) }
                 .filter { it.second > 0 }
                 .sortedByDescending { it.second }
-                .map { it.first.title }
-                .filter { seen.add(it) }
+                .map { it.first }
+                .filter { seen.add(it.title) }
                 .take(50)
-                .forEach { list.add(it) }
+                .forEach { list.add(it.title); found[it.title] = it }
         }
         if (list.isEmpty()) { dismiss(); return }
 
         items = list
+        thumbs = found
         try {
             val p = popup ?: createPopup()
-            p.setAdapter(object : ArrayAdapter<String>(ctx, android.R.layout.simple_list_item_1, list) {
-                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                    val v = super.getView(position, convertView, parent) as TextView
-                    v.setTextColor(Color.WHITE)
-                    v.textSize = 14f
-                    v.typeface = font
-                    v.isSingleLine = true
-                    v.ellipsize = android.text.TextUtils.TruncateAt.END
-                    v.layoutDirection = View.LAYOUT_DIRECTION_RTL
-                    v.textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-                    return v
-                }
-            })
+            p.setAdapter(rowsAdapter(list))
             p.show()
         } catch (_: Exception) {}
+    }
+
+    /** كل صف: اسم الفيديو وتحته صورته */
+    private fun rowsAdapter(list: List<String>) = object : BaseAdapter() {
+        override fun getCount() = list.size
+        override fun getItem(position: Int): Any = list[position]
+        override fun getItemId(position: Int) = position.toLong()
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val row = (convertView as? LinearLayout) ?: createRow()
+            val name = row.getChildAt(0) as TextView
+            val image = row.getChildAt(1) as ImageView
+            name.text = list[position]
+            val video = thumbs[list[position]]
+            image.visibility = if (video == null) View.GONE else View.VISIBLE
+            // طلب جديد على نفس ImageView يلغي الطلب السابق تلقائيًا
+            imageLoader.enqueue(
+                ImageRequest.Builder(ctx).data(video?.uri).target(image).build()
+            )
+            return row
+        }
+    }
+
+    private fun createRow(): LinearLayout {
+        val pad = (12 * d).toInt()
+        val row = LinearLayout(ctx)
+        row.orientation = LinearLayout.VERTICAL
+        row.setPadding(pad, pad, pad, pad)
+
+        val name = TextView(ctx)
+        name.setTextColor(Color.WHITE)
+        name.textSize = 12f
+        name.typeface = font
+        name.isSingleLine = true
+        name.ellipsize = android.text.TextUtils.TruncateAt.END
+        name.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        name.textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+        row.addView(name, LinearLayout.LayoutParams(-1, -2))
+
+        val image = ImageView(ctx)
+        image.scaleType = ImageView.ScaleType.CENTER_CROP
+        image.setBackgroundColor(Color.parseColor("#2A2A2A"))
+        row.addView(image, LinearLayout.LayoutParams(-1, (160 * d).toInt()).apply { topMargin = (8 * d).toInt() })
+        return row
     }
 
     private fun createPopup(): ListPopupWindow {
