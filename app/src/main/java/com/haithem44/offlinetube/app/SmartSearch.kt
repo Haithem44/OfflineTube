@@ -342,7 +342,7 @@ class SearchSuggest(
                 .sortedByDescending { it.second }
                 .map { it.first.title }
                 .filter { seen.add(it) }
-                .take(5)
+                .take(50)
                 .forEach { list.add(it) }
         }
         if (list.isEmpty()) { dismiss(); return }
