@@ -2048,6 +2048,9 @@ class MainActivity : AppCompatActivity() {
         unlockBtn.visibility = View.GONE
         setSleepTimer(0)
         stopPlaybackService()
+        // مسح نص البحث بعد اختيار الفيديو (عند الرجوع تظهر الخانة فارغة)
+        searchBox.setText("")
+        searchBox.clearFocus()
         applyFilter()
     }
 
@@ -2303,6 +2306,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // أقسام التنزيلات: قيد التنزيل / مكتملة / فشلت أو أُلغيت
+    private val dlSectionNames = arrayOf("⬇ قيد التنزيل", "✓ مكتملة", "✕ فشلت أو أُلغيت")
+    private val dlHeaders = ArrayList<TextView>()
+    private val dlBoxes = ArrayList<LinearLayout>()
+
+    private fun dlSectionOf(t: DownloadTask): Int = when (t.state) {
+        DownloadTask.DONE -> 1
+        DownloadTask.FAILED, DownloadTask.CANCELED -> 2
+        else -> 0
+    }
+
     private fun buildDownloadsPanel() {
         dlPanel = LinearLayout(this)
         dlPanel.orientation = LinearLayout.VERTICAL
@@ -2342,6 +2356,18 @@ class MainActivity : AppCompatActivity() {
         dlList.orientation = LinearLayout.VERTICAL
         dlList.setPadding(dp(8), 0, dp(8), dp(12))
         scroll.addView(dlList)
+        dlHeaders.clear(); dlBoxes.clear()
+        for (name in dlSectionNames) {
+            val header = TextView(this)
+            header.text = name; header.setTextColor(Color.WHITE); header.textSize = 14f; header.typeface = fontBold
+            header.setPadding(dp(8), dp(12), dp(8), dp(4))
+            header.visibility = View.GONE
+            val box = LinearLayout(this)
+            box.orientation = LinearLayout.VERTICAL
+            dlList.addView(header)
+            dlList.addView(box)
+            dlHeaders.add(header); dlBoxes.add(box)
+        }
         dlPanel.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
         applyFont(dlPanel)
@@ -2450,18 +2476,26 @@ class MainActivity : AppCompatActivity() {
         dlBadge.text = active.toString()
         if (dlPanel.visibility != View.VISIBLE) return
 
-        for (t in tasks.reversed()) {
-            var row = dlRows[t.id]
-            if (row == null) {
-                row = createDlRow(t)
-                dlRows[t.id] = row
-                dlList.addView(row.root, 0)
-            }
+        val counts = IntArray(dlSectionNames.size)
+        for (t in tasks) {
+            val row = dlRows.getOrPut(t.id) { createDlRow(t) }
             updateDlRow(row, t)
+            // انقل البطاقة إلى قسمها الحالي (الأحدث في الأعلى)
+            val section = dlSectionOf(t)
+            counts[section]++
+            val box = dlBoxes[section]
+            if (row.root.parent !== box) {
+                (row.root.parent as? ViewGroup)?.removeView(row.root)
+                box.addView(row.root, 0)
+            }
         }
         val ids = tasks.map { it.id }.toSet()
         for (id in dlRows.keys.filter { it !in ids }) {
-            dlRows.remove(id)?.let { dlList.removeView(it.root) }
+            dlRows.remove(id)?.let { (it.root.parent as? ViewGroup)?.removeView(it.root) }
+        }
+        for (i in dlHeaders.indices) {
+            dlHeaders[i].text = "${dlSectionNames[i]} (${counts[i]})"
+            dlHeaders[i].visibility = if (counts[i] > 0) View.VISIBLE else View.GONE
         }
         dlEmpty.visibility = if (tasks.isEmpty()) View.VISIBLE else View.GONE
     }
