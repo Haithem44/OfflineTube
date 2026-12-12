@@ -1,15 +1,20 @@
 package com.haithem44.offlinetube
 
+import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 
 class YoutubeTab(
     private val activity: MainActivity,
@@ -23,11 +28,49 @@ class YoutubeTab(
     private var initialized = false
     private var fab: ImageButton? = null
 
+    // ملء الشاشة لفيديو يوتيوب
+    private var fullView: View? = null
+    private var fullCallback: WebChromeClient.CustomViewCallback? = null
+    private var oldOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+
     private fun isWatchUrl(url: String?): Boolean =
         url != null && (url.contains("/watch") || url.contains("youtu.be/") || url.contains("/shorts/"))
 
     private fun updateFab(url: String?) {
         fab?.visibility = if (isWatchUrl(url)) View.VISIBLE else View.GONE
+    }
+
+    private fun enterFullscreen(v: View, callback: WebChromeClient.CustomViewCallback) {
+        if (fullView != null) { callback.onCustomViewHidden(); return }
+        fullView = v
+        fullCallback = callback
+        oldOrientation = activity.requestedOrientation
+
+        v.setBackgroundColor(Color.BLACK)
+        v.keepScreenOn = true
+        v.elevation = 100 * activity.resources.displayMetrics.density
+        (activity.window.decorView as ViewGroup).addView(v, FrameLayout.LayoutParams(-1, -1))
+
+        // فيديوهات Shorts طولية فلا نقلب الشاشة لها
+        if (web?.url?.contains("/shorts/") != true) {
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+        WindowCompat.setDecorFitsSystemWindows(activity.window, false)
+        val bars = WindowInsetsControllerCompat(activity.window, activity.window.decorView)
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars.hide(WindowInsetsCompat.Type.systemBars())
+    }
+
+    private fun exitFullscreen() {
+        val v = fullView ?: return
+        fullView = null
+        (activity.window.decorView as ViewGroup).removeView(v)
+        activity.requestedOrientation = oldOrientation
+        WindowCompat.setDecorFitsSystemWindows(activity.window, true)
+        WindowInsetsControllerCompat(activity.window, activity.window.decorView)
+            .show(WindowInsetsCompat.Type.systemBars())
+        fullCallback?.onCustomViewHidden()
+        fullCallback = null
     }
 
     fun isInitialized(): Boolean = initialized
@@ -43,11 +86,13 @@ class YoutubeTab(
     }
 
     fun onHidden() {
+        exitFullscreen()
         web?.onPause()
     }
 
     /** تحرير الـ WebView لمنع تسرب الذاكرة. */
     fun onDestroy() {
+        exitFullscreen()
         web?.let {
             try {
                 view.removeView(it)
@@ -59,6 +104,8 @@ class YoutubeTab(
     }
 
     fun handleBack(): Boolean {
+        // زر الرجوع يخرج من ملء الشاشة أولاً
+        if (fullView != null) { exitFullscreen(); return true }
         val w = web ?: return false
         if (w.canGoBack()) { w.goBack(); return true }
         return false
@@ -77,7 +124,12 @@ class YoutubeTab(
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
 
         w.webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(v: WebView?, newProgress: Int) {}
+            override fun onShowCustomView(v: View, callback: CustomViewCallback) {
+                enterFullscreen(v, callback)
+            }
+            override fun onHideCustomView() {
+                exitFullscreen()
+            }
         }
         w.webViewClient = object : WebViewClient() {
             @Suppress("OVERRIDE_DEPRECATION")
