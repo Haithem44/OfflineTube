@@ -336,6 +336,7 @@ class MainActivity : AppCompatActivity() {
                             if (current?.id == it.id && player?.playbackState == Player.STATE_ENDED) playAdjacent(1)
                         }, 800)
                         2 -> { p.seekTo(0); p.play() }
+                        else -> {}
                     }
                 }
             }
