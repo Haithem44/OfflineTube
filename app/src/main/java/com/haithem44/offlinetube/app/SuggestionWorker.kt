@@ -22,8 +22,9 @@ import java.util.Calendar
 
 /**
  * يرسل إشعارًا يقترح فيديو من مكتبتك (مثل يوتيوب):
- * - أحيانًا "تابع من حيث توقفت" لفيديو بدأت مشاهدته
+ * - أحيانًا فيديو بدأت مشاهدته ولم تكمله
  * - وغالبًا فيديو لم تشاهده بعد
+ * الإشعار يعرض اسم الفيديو وصورته فقط.
  * التوقيت ثابت كل 25 دقيقة عبر المنبّه (SuggestionAlarm). لا يرسل بين 11 مساءً و8 صباحًا.
  */
 class SuggestionWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
@@ -108,11 +109,9 @@ class SuggestionWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, par
             )
         }
 
-        val head = if (continueMode) "تابع من حيث توقفت" else "قد يعجبك هذا الفيديو"
         val b = NotificationCompat.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle(head)
-            .setContentText(pick.title)
+            .setContentTitle(pick.title)
             .setContentIntent(pi)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
