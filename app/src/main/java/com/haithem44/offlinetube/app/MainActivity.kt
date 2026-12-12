@@ -173,6 +173,8 @@ class MainActivity : AppCompatActivity() {
 
     private var tab = 0
     private var query = ""
+    /** نص بحث القسم الآخر: لكل من Shorts وباقي الأقسام بحث مستقل */
+    private var otherQuery = ""
 
     // ── البحث الذكي (SmartSearch.kt) ──
     private val smart = SmartSearch()
@@ -443,6 +445,7 @@ class MainActivity : AppCompatActivity() {
         shuffleNext = savedInstanceState == null
         tab = savedInstanceState?.getInt("tab") ?: prefs.lastTab
         query = savedInstanceState?.getString("query") ?: ""
+        otherQuery = savedInstanceState?.getString("otherQuery") ?: ""
         pendingOpenId = savedInstanceState?.let { if (it.getBoolean("player_open")) it.getLong("current_id", -1L) else -1L } ?: -1L
         pendingRestoreComments = savedInstanceState?.getBoolean("comments_open") == true
 
@@ -626,6 +629,7 @@ class MainActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         outState.putInt("tab", tab)
         outState.putString("query", query)
+        outState.putString("otherQuery", otherQuery)
         outState.putBoolean("player_open", playerRoot.visibility == View.VISIBLE)
         outState.putBoolean("fullscreen", fullscreen)
         outState.putBoolean("comments_open", commentsOpen && commentsPanel.visibility == View.VISIBLE)
@@ -811,7 +815,7 @@ class MainActivity : AppCompatActivity() {
         })
         suggest = SearchSuggest(
             this, searchBox, smart, SearchHistory(this),
-            { all },
+            { if (tab == SHORTS_TAB) all.filter { isShort(it) } else all },
             { tab != YT_TAB && playerRoot.visibility != View.VISIBLE },
             fontRegular
         )
@@ -858,6 +862,13 @@ class MainActivity : AppCompatActivity() {
         if (tab == idx && idx != YT_TAB) return
         val old = tab
         tab = idx; prefs.lastTab = idx
+        // عند الدخول إلى Shorts أو الخروج منه: بدّل نص البحث
+        if ((old == SHORTS_TAB) != (idx == SHORTS_TAB)) {
+            searchBox.clearFocus()
+            val t = otherQuery
+            otherQuery = query
+            searchBox.setText(t)
+        }
         for (i in tabTexts.indices) {
             tabTexts[i].setTextColor(if (i == idx) Color.WHITE else gray)
             tabTexts[i].typeface = if (i == idx) fontBold else fontRegular
@@ -881,6 +892,7 @@ class MainActivity : AppCompatActivity() {
 
         val items = arrayOf(
             "الرئيسية" to IconDrawable.HOME,
+            "Shorts" to IconDrawable.PLAY_FILLED,
             "بحث" to IconDrawable.SEARCH,
             "المجلد" to IconDrawable.FOLDER,
             "YouTube" to IconDrawable.PLAY,
@@ -892,7 +904,7 @@ class MainActivity : AppCompatActivity() {
             col.gravity = Gravity.CENTER
             col.setPadding(0, dp(8), 0, dp(6))
 
-            val isRefresh = i == 4
+            val isRefresh = i == 5
             val icon = IconDrawable(item.second, if (isRefresh) Color.WHITE else if (i == 0) navActive else navInactive)
             val iv = ImageView(this)
             iv.setImageDrawable(icon)
@@ -919,26 +931,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleNav(i: Int) {
-        if (i == 4) { reloadVideos(); return }
         when (i) {
             0 -> selectTab(0)
-            1 -> {
+            1 -> selectTab(SHORTS_TAB)
+            2 -> {
                 searchBox.requestFocus()
                 val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
                 imm.showSoftInput(searchBox, InputMethodManager.SHOW_IMPLICIT)
             }
-            2 -> { skipResumeReload = true; pickFolderLauncher.launch(null) }
-            3 -> selectTab(YT_TAB)
+            3 -> { skipResumeReload = true; pickFolderLauncher.launch(null) }
+            4 -> selectTab(YT_TAB)
+            5 -> { reloadVideos(); return }
         }
-        for (ref in navRefs) {
-            val active = ref.tabIdx == i
-            ref.icon.setIconColor(if (active) navActive else navInactive)
-            ref.label.setTextColor(if (active) navActive else navInactive)
-        }
+        updateNavForTab()
     }
 
     private fun updateNavForTab() {
-        val activeIdx = if (tab == YT_TAB) 3 else if (tab == 0) 0 else -1
+        val activeIdx = when (tab) { 0 -> 0; SHORTS_TAB -> 1; YT_TAB -> 4; else -> -1 }
         for (ref in navRefs) {
             val active = ref.tabIdx == activeIdx
             ref.icon.setIconColor(if (active) navActive else navInactive)
@@ -949,6 +958,7 @@ class MainActivity : AppCompatActivity() {
     private fun applyFilter() {
         if (tab == YT_TAB) return
         val searching = query.isNotBlank()
+        searchBox.hint = if (tab == SHORTS_TAB) "ابحث في Shorts..." else "ابحث عن فيديو..."
 
         // أول دفعة فقط؛ بعدها يطلب كل سلايدر دفعاته الجديدة بنفسه
         if (!slider.hasItems() && all.any { !isShort(it) }) slider.setVideos(nextSliderBatch())
@@ -966,12 +976,8 @@ class MainActivity : AppCompatActivity() {
             if (s > 0) scores[v.id] = s
             s > 0
         }
-        // الشورتس: في تبويبها فقط عند عدم البحث. عند البحث تدخل الشورتس في كل التبويبات
-        val base = when {
-            tab == SHORTS_TAB -> filtered.filter { isShort(it) }
-            searching -> filtered
-            else -> filtered.filter { !isShort(it) }
-        }
+        // الشورتس تظهر وتُبحث في قسم Shorts فقط، وباقي الأقسام للفيديوهات الأخرى
+        val base = filtered.filter { isShort(it) == (tab == SHORTS_TAB) }
         val ordered: List<VideoItem> = when {
             tab == 2 && searching -> base.sortedWith(
                 compareByDescending<VideoItem> { scores[it.id] ?: 0 }.thenByDescending { it.duration }
