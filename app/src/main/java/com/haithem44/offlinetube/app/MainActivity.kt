@@ -18,6 +18,7 @@ import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
@@ -279,7 +280,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var commentsPanel: LinearLayout
     private lateinit var commentsList: LinearLayout
     private lateinit var commentsTitle: TextView
-    private lateinit var commentBadge: TextView
+    private lateinit var commentBadge: GlyphButton
     private lateinit var gestureOverlay: View
     private var commentsOpen = false
     private var commentsCount = 0
@@ -306,11 +307,12 @@ class MainActivity : AppCompatActivity() {
     // 0 = إيقاف، 1 = التالي تلقائياً، 2 = تكرار الفيديو
     private var endMode = 1
     private val endIcons = arrayOf("⏹", "⏭", "🔂")
+    private val endKinds = intArrayOf(Glyphs.STOP, Glyphs.NEXT, Glyphs.REPEAT1)
     private val endLabels = arrayOf("إيقاف بعد الانتهاء", "تشغيل التالي تلقائياً", "تكرار الفيديو")
-    private lateinit var endModeBtn: TextView
+    private lateinit var endModeBtn: GlyphButton
 
     // ── [ميزة 3] مؤقت النوم ──
-    private lateinit var sleepBtn: TextView
+    private lateinit var sleepBtn: GlyphButton
     private var sleepRunnable: Runnable? = null
 
     /** عنوان المشغّل: يضيف علامة "تمت المشاهدة" إذا كان الفيديو مشاهدًا */
@@ -1274,9 +1276,9 @@ class MainActivity : AppCompatActivity() {
         midRow.addView(prevBtn, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(12) })
 
         val rewind = ImageButton(this)
-        rewind.setImageDrawable(IconDrawable(IconDrawable.ROTATE, Color.WHITE))
+        rewind.setImageDrawable(GlyphDrawable(Glyphs.REW10, Color.WHITE))
         rewind.background = null
-        rewind.scaleX = -1f
+        rewind.setPadding(dp(6), dp(6), dp(6), dp(6))
         rewind.contentDescription = "رجوع 10 ثوانٍ"
         rewind.setOnClickListener { buzz(it); player?.seekBack(); showControls() }
         midRow.addView(rewind, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(30) })
@@ -1290,8 +1292,9 @@ class MainActivity : AppCompatActivity() {
         midRow.addView(playPause, LinearLayout.LayoutParams(dp(72), dp(72)))
 
         val forward = ImageButton(this)
-        forward.setImageDrawable(IconDrawable(IconDrawable.ROTATE, Color.WHITE))
+        forward.setImageDrawable(GlyphDrawable(Glyphs.FWD10, Color.WHITE))
         forward.background = null
+        forward.setPadding(dp(6), dp(6), dp(6), dp(6))
         forward.contentDescription = "تقديم 10 ثوانٍ"
         forward.setOnClickListener { buzz(it); player?.seekForward(); showControls() }
         midRow.addView(forward, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(30) })
@@ -1333,42 +1336,34 @@ class MainActivity : AppCompatActivity() {
         speedBtn.setOnClickListener { buzz(it); cycleSpeed() }
         timeRow.addView(speedBtn)
 
-        // ── [ميزة 1] زر القفل 🔒 ──
-        val lockBtn = TextView(this)
-        lockBtn.text = "🔒"; lockBtn.textSize = 16f; lockBtn.gravity = Gravity.CENTER
-        lockBtn.setPadding(dp(10), dp(4), dp(10), dp(4))
-        lockBtn.background = GradientDrawable().apply {
-            setColor(Color.parseColor("#44FFFFFF")); cornerRadius = dp(12).toFloat()
-        }
+        // صف الأزرار (منفصل عن صف الوقت حتى لا يضيق العرض)
+        val btnRow = LinearLayout(this)
+        btnRow.orientation = LinearLayout.HORIZONTAL
+        btnRow.gravity = Gravity.CENTER
+        val btnLp = { LinearLayout.LayoutParams(-2, dp(36)).apply { marginStart = dp(4); marginEnd = dp(4) } }
+
+        // ── [ميزة 1] زر القفل ──
+        val lockBtn = GlyphButton(this, Glyphs.LOCK)
+        lockBtn.contentDescription = "قفل الشاشة"
         lockBtn.setOnClickListener { buzz(it); lockPlayer() }
-        timeRow.addView(lockBtn, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+        btnRow.addView(lockBtn, btnLp())
 
         // ── [ميزة 2] زر وضع نهاية الفيديو (إيقاف / التالي / تكرار) ──
-        endModeBtn = TextView(this)
-        endModeBtn.text = endIcons[endMode]; endModeBtn.textSize = 16f; endModeBtn.gravity = Gravity.CENTER
-        endModeBtn.setPadding(dp(10), dp(4), dp(10), dp(4))
-        endModeBtn.background = GradientDrawable().apply {
-            setColor(Color.parseColor("#44FFFFFF")); cornerRadius = dp(12).toFloat()
-        }
+        endModeBtn = GlyphButton(this, endKinds[endMode])
+        endModeBtn.contentDescription = "ماذا يحدث عند انتهاء الفيديو"
         endModeBtn.setOnClickListener { buzz(it); cycleEndMode() }
-        timeRow.addView(endModeBtn, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+        btnRow.addView(endModeBtn, btnLp())
 
-        // ── [ميزة 3] زر مؤقت النوم 😴 ──
-        sleepBtn = TextView(this)
-        sleepBtn.text = "😴"; sleepBtn.textSize = 16f; sleepBtn.gravity = Gravity.CENTER
-        sleepBtn.setPadding(dp(10), dp(4), dp(10), dp(4))
-        sleepBtn.background = GradientDrawable().apply {
-            setColor(Color.parseColor("#44FFFFFF")); cornerRadius = dp(12).toFloat()
-        }
+        // ── [ميزة 3] زر مؤقت النوم ──
+        sleepBtn = GlyphButton(this, Glyphs.MOON)
+        sleepBtn.contentDescription = "مؤقت النوم"
         sleepBtn.setOnClickListener { buzz(it); showSleepDialog() }
-        timeRow.addView(sleepBtn, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+        btnRow.addView(sleepBtn, btnLp())
 
-        commentBadge = TextView(this)
-        commentBadge.text = "💬"; commentBadge.textSize = 16f; commentBadge.gravity = Gravity.CENTER
-        commentBadge.setPadding(dp(10), dp(4), dp(10), dp(4))
-        commentBadge.background = GradientDrawable().apply { setColor(Color.parseColor("#44FFFFFF")); cornerRadius = dp(12).toFloat() }
+        commentBadge = GlyphButton(this, Glyphs.CHAT)
+        commentBadge.contentDescription = "التعليقات"
         commentBadge.setOnClickListener { buzz(it); toggleComments() }
-        timeRow.addView(commentBadge, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+        btnRow.addView(commentBadge, btnLp())
 
         // الزر الجديد: الرجوع إلى القائمة الرئيسية (بجانب زر التكبير)
         val homeBtn = ImageButton(this)
@@ -1376,16 +1371,17 @@ class MainActivity : AppCompatActivity() {
         homeBtn.background = null
         homeBtn.contentDescription = "الرئيسية"
         homeBtn.setOnClickListener { buzz(it); closePlayer(); selectTab(0) }
-        timeRow.addView(homeBtn, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(4) })
+        btnRow.addView(homeBtn, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(4); marginEnd = dp(4) })
 
         fsBtn = ImageButton(this)
         fsBtn.setImageDrawable(IconDrawable(IconDrawable.EXPAND, Color.WHITE))
         fsBtn.background = null
         fsBtn.contentDescription = "ملء الشاشة"
         fsBtn.setOnClickListener { buzz(it); setFullscreen(!fullscreen) }
-        timeRow.addView(fsBtn, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(4) })
+        btnRow.addView(fsBtn, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(4); marginEnd = dp(4) })
 
         bottomBar.addView(timeRow)
+        bottomBar.addView(btnRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
 
         seekBar = SeekBar(this)
         seekBar.max = 1000
@@ -1589,7 +1585,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun cycleEndMode() {
         endMode = (endMode + 1) % 3
-        endModeBtn.text = endIcons[endMode]
+        endModeBtn.kind = endKinds[endMode]
         hud(endIcons[endMode] + " " + endLabels[endMode])
         showControls()
     }
@@ -1608,18 +1604,158 @@ class MainActivity : AppCompatActivity() {
     private fun setSleepTimer(min: Int) {
         sleepRunnable?.let { ui.removeCallbacks(it) }
         sleepRunnable = null
-        sleepBtn.text = "😴"
+        sleepBtn.label = ""; sleepBtn.highlight = false
         if (min == 0) { hud("تم إيقاف المؤقت"); return }
         val r = Runnable {
             player?.pause()
             sleepRunnable = null
-            sleepBtn.text = "😴"
+            sleepBtn.label = ""; sleepBtn.highlight = false
             Toast.makeText(this, "تم إيقاف الفيديو بمؤقت النوم", Toast.LENGTH_LONG).show()
         }
         sleepRunnable = r
         ui.postDelayed(r, min * 60_000L)
-        sleepBtn.text = "😴$min"
+        sleepBtn.label = "${min}د"; sleepBtn.highlight = true
         hud("سيتوقف الفيديو بعد $min دقيقة")
+    }
+
+    /** أيقونات واضحة مرسومة بالكود على شبكة 24×24 (لا تعتمد على الإيموجي ولا ملفات صور) */
+    private object Glyphs {
+        const val LOCK = 0
+        const val STOP = 1
+        const val NEXT = 2
+        const val REPEAT1 = 3
+        const val MOON = 4
+        const val CHAT = 5
+        const val REW10 = 6
+        const val FWD10 = 7
+
+        private val fillP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val strokeP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; strokeWidth = 2.2f
+        }
+        private val textP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD
+        }
+        private val rect = RectF()
+
+        private fun tri(c: Canvas, x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float) {
+            val p = Path(); p.moveTo(x1, y1); p.lineTo(x2, y2); p.lineTo(x3, y3); p.close()
+            c.drawPath(p, fillP)
+        }
+
+        fun draw(c: Canvas, kind: Int, tint: Int, left: Float, top: Float, size: Float) {
+            fillP.color = tint; strokeP.color = tint; textP.color = tint
+            c.save()
+            c.translate(left, top)
+            val k = size / 24f
+            c.scale(k, k)
+            when (kind) {
+                LOCK -> {
+                    rect.set(5f, 11f, 19f, 21.5f); c.drawRoundRect(rect, 2.2f, 2.2f, fillP)
+                    val p = Path()
+                    p.moveTo(8f, 11f); p.lineTo(8f, 8f); p.cubicTo(8f, 1.5f, 16f, 1.5f, 16f, 8f); p.lineTo(16f, 11f)
+                    c.drawPath(p, strokeP)
+                    fillP.color = Color.parseColor("#FF1B1B1B")
+                    c.drawCircle(12f, 15.2f, 1.7f, fillP)
+                    rect.set(11.2f, 15.5f, 12.8f, 18.5f); c.drawRect(rect, fillP)
+                }
+                STOP -> { rect.set(6f, 6f, 18f, 18f); c.drawRoundRect(rect, 2f, 2f, fillP) }
+                NEXT -> {
+                    tri(c, 5.5f, 5.5f, 16f, 12f, 5.5f, 18.5f)
+                    rect.set(17.2f, 5.5f, 19.8f, 18.5f); c.drawRoundRect(rect, 1f, 1f, fillP)
+                }
+                REPEAT1 -> {
+                    val top1 = Path()
+                    top1.moveTo(7f, 12f); top1.lineTo(7f, 9.5f); top1.quadTo(7f, 7f, 9.5f, 7f); top1.lineTo(16.5f, 7f)
+                    c.drawPath(top1, strokeP)
+                    tri(c, 16f, 4.3f, 20.5f, 7f, 16f, 9.7f)
+                    val bot = Path()
+                    bot.moveTo(17f, 12f); bot.lineTo(17f, 14.5f); bot.quadTo(17f, 17f, 14.5f, 17f); bot.lineTo(7.5f, 17f)
+                    c.drawPath(bot, strokeP)
+                    tri(c, 8f, 14.3f, 3.5f, 17f, 8f, 19.7f)
+                    textP.textSize = 8f
+                    c.drawText("1", 12f, 14.8f, textP)
+                }
+                MOON -> {
+                    val a = Path(); a.addCircle(12f, 12f, 8.5f, Path.Direction.CW)
+                    val b = Path(); b.addCircle(16.5f, 8.5f, 7.2f, Path.Direction.CW)
+                    a.op(b, Path.Op.DIFFERENCE)
+                    c.drawPath(a, fillP)
+                }
+                CHAT -> {
+                    val p = Path()
+                    p.moveTo(6f, 4f); p.lineTo(18f, 4f); p.quadTo(21f, 4f, 21f, 7f); p.lineTo(21f, 13f)
+                    p.quadTo(21f, 16f, 18f, 16f); p.lineTo(11f, 16f); p.lineTo(7f, 20f); p.lineTo(7f, 16f)
+                    p.lineTo(6f, 16f); p.quadTo(3f, 16f, 3f, 13f); p.lineTo(3f, 7f); p.quadTo(3f, 4f, 6f, 4f); p.close()
+                    c.drawPath(p, strokeP)
+                    c.drawCircle(8f, 10f, 1.3f, fillP); c.drawCircle(12f, 10f, 1.3f, fillP); c.drawCircle(16f, 10f, 1.3f, fillP)
+                }
+                REW10, FWD10 -> {
+                    val mirror = kind == REW10
+                    if (mirror) { c.save(); c.scale(-1f, 1f, 12f, 12f) }
+                    rect.set(4f, 5f, 20f, 21f)
+                    c.drawArc(rect, -40f, 300f, false, strokeP)
+                    val ang = Math.toRadians(-100.0)
+                    val px = 12f + 8f * Math.cos(ang).toFloat()
+                    val py = 13f + 8f * Math.sin(ang).toFloat()
+                    val dx = (-Math.sin(ang)).toFloat(); val dy = Math.cos(ang).toFloat()
+                    val nx = -dy; val ny = dx
+                    tri(c, px + dx * 3.4f, py + dy * 3.4f,
+                        px - dx * 1.2f + nx * 3.2f, py - dy * 1.2f + ny * 3.2f,
+                        px - dx * 1.2f - nx * 3.2f, py - dy * 1.2f - ny * 3.2f)
+                    if (mirror) c.restore()
+                    textP.textSize = 8.2f
+                    c.drawText("10", 12f, 16f, textP)
+                }
+            }
+            c.restore()
+        }
+    }
+
+    private class GlyphDrawable(private val kind: Int, private val tint: Int) : Drawable() {
+        override fun draw(c: Canvas) {
+            val b = bounds
+            val sz = minOf(b.width(), b.height()).toFloat()
+            Glyphs.draw(c, kind, tint, b.left + (b.width() - sz) / 2f, b.top + (b.height() - sz) / 2f, sz)
+        }
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(cf: ColorFilter?) {}
+        @Suppress("DEPRECATION")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    /** زر أيقونة صغير بخلفية مدوّرة، مع نص اختياري بجانبها (دقائق المؤقت / عدد التعليقات) */
+    private class GlyphButton(ctx: Context, kind: Int) : View(ctx) {
+        var kind: Int = kind
+            set(v) { field = v; invalidate() }
+        var label: String = ""
+            set(v) { field = v; requestLayout(); invalidate() }
+        var highlight: Boolean = false
+            set(v) { field = v; invalidate() }
+        private val d = resources.displayMetrics.density
+        private val bgP = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; textSize = 12f * d; typeface = Typeface.DEFAULT_BOLD
+        }
+        init { isClickable = true; isFocusable = true }
+
+        private fun textW(): Float = if (label.isEmpty()) 0f else tp.measureText(label) + 4f * d
+
+        override fun onMeasure(wSpec: Int, hSpec: Int) {
+            val wanted = (22f * d + textW() + 18f * d).toInt()
+            setMeasuredDimension(resolveSize(wanted, wSpec), resolveSize((36f * d).toInt(), hSpec))
+        }
+
+        override fun onDraw(c: Canvas) {
+            bgP.color = if (highlight) Color.parseColor("#CCE62117") else Color.parseColor("#55FFFFFF")
+            c.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), 12f * d, 12f * d, bgP)
+            val icon = 22f * d
+            val x = (width - (icon + textW())) / 2f
+            Glyphs.draw(c, kind, Color.WHITE, x, (height - icon) / 2f, icon)
+            if (label.isNotEmpty()) {
+                c.drawText(label, x + icon + 4f * d, height / 2f - (tp.ascent() + tp.descent()) / 2f, tp)
+            }
+        }
     }
 
     /** أيقونة السابق/التالي: مثلث + شريط (مرسومة بالكود، لا تحتاج ملفات صور) */
@@ -1753,7 +1889,7 @@ class MainActivity : AppCompatActivity() {
         commentsList.removeAllViews()
         commentsCount = 0
         expandedCommentIds.clear()
-        commentBadge.text = "💬"
+        commentBadge.label = ""
 
         playerRoot.visibility = View.VISIBLE
         controls.animate().cancel()
@@ -1902,7 +2038,7 @@ class MainActivity : AppCompatActivity() {
             val count = ci.commentsCount
             ui.post {
                 commentsCount = count
-                commentBadge.text = if (count > 0) "💬 $count" else "💬"
+                commentBadge.label = if (count > 0) "$count" else ""
                 commentsTitle.text = "التعليقات ($count)"
                 commentsList.removeAllViews()
                 if (items.isEmpty()) {
