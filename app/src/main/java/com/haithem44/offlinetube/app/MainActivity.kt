@@ -817,7 +817,7 @@ class MainActivity : AppCompatActivity() {
             this, searchBox, smart, SearchHistory(this),
             { if (tab == SHORTS_TAB) all.filter { isShort(it) } else all },
             { tab != YT_TAB && playerRoot.visibility != View.VISIBLE },
-            fontRegular
+            fontRegular, imageLoader
         )
         top.addView(searchBox, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
         return top
