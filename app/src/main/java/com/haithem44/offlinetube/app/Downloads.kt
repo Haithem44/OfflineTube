@@ -9,6 +9,10 @@ import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import org.json.JSONArray
+import org.json.JSONObject
+import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
@@ -23,6 +27,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicLongArray
 
 /** Downloader مطلوب لتهيئة NewPipe قبل أي استخراج (جلب الجودات والتعليقات). */
 class SimpleDownloader : Downloader() {
@@ -55,10 +60,29 @@ class SimpleDownloader : Downloader() {
     }
 }
 
-class DownloadTask(val id: Int, val title: String, val url: String, val fileName: String, val audioUrl: String? = null) {
+/** تقدّم ملف واحد (فيديو أو صوت): حجمه، وأين وصل كل جزء منه */
+class FilePart {
+    @Volatile var size = -1L
+    @Volatile var pos: AtomicLongArray? = null   // null = الخادم لا يدعم الاستكمال
+
+    fun start(i: Int): Long = i * (size / pos!!.length())
+    fun end(i: Int): Long = if (i == pos!!.length() - 1) size - 1 else start(i + 1) - 1
+    fun done(): Long {
+        val p = pos ?: return 0L
+        return (0 until p.length()).sumOf { p.get(it) - start(it) }
+    }
+}
+
+/** الرابط انتهت صلاحيته ويحتاج إلى تجديد */
+private class LinkExpired(code: Int) : IOException("انتهت صلاحية الرابط (HTTP $code)")
+
+class DownloadTask(
+    val id: Int, val title: String, @Volatile var url: String, val fileName: String,
+    @Volatile var audioUrl: String? = null, val pageUrl: String? = null
+) {
     companion object {
         const val QUEUED = 0; const val DOWNLOADING = 1; const val SAVING = 2
-        const val DONE = 3; const val FAILED = 4; const val CANCELED = 5
+        const val DONE = 3; const val FAILED = 4; const val CANCELED = 5; const val PAUSED = 6
     }
     @Volatile var state = QUEUED
     @Volatile var total = -1L
@@ -67,6 +91,10 @@ class DownloadTask(val id: Int, val title: String, val url: String, val fileName
     val downloaded = AtomicLong(0L)
     val abort = AtomicBoolean(false)
     val cancelled = AtomicBoolean(false)
+    val paused = AtomicBoolean(false)
+    @Volatile var expired = false
+    val video = FilePart()
+    val audio = FilePart()
     val isActive: Boolean get() = state == QUEUED || state == DOWNLOADING || state == SAVING
 }
 
@@ -79,71 +107,212 @@ object DownloadCenter {
     private var nextId = 1
     val tasks = CopyOnWriteArrayList<DownloadTask>()
 
-    fun init(ctx: Context) { if (appCtx == null) appCtx = ctx.applicationContext }
+    fun init(ctx: Context) {
+        if (appCtx != null) return
+        appCtx = ctx.applicationContext
+        restore()
+    }
 
     @Synchronized
-    fun enqueue(title: String, url: String, ext: String, audioUrl: String? = null): DownloadTask {
+    fun enqueue(title: String, url: String, ext: String, audioUrl: String? = null, pageUrl: String? = null): DownloadTask {
         val safe = title.replace(Regex("[\\\\/:*?\"<>|\\n\\r]"), "_").trim().take(80).ifEmpty { "video" }
-        val t = DownloadTask(nextId++, title, url, "$safe.$ext", audioUrl)
+        val t = DownloadTask(nextId++, title, url, "$safe.$ext", audioUrl, pageUrl)
         tasks.add(0, t)
+        save(t)
         executor.execute { process(t) }
         return t
     }
 
-    fun cancel(t: DownloadTask) { t.cancelled.set(true); t.abort.set(true) }
-    fun remove(t: DownloadTask) { if (!t.isActive) tasks.remove(t) }
-
-    private fun fail(t: DownloadTask, e: Exception) {
-        if (t.cancelled.get()) return
-        if (t.abort.compareAndSet(false, true)) t.error = e.message ?: e.javaClass.simpleName
+    fun pause(t: DownloadTask) {
+        if (t.state != DownloadTask.QUEUED && t.state != DownloadTask.DOWNLOADING) return
+        t.paused.set(true); t.abort.set(true)
     }
 
-    private fun fetchFile(t: DownloadTask, url: String, tmp: File, total: Long, ranges: Boolean) {
-        if (ranges && total > 1_000_000L) {
-            t.segments = SEGMENTS
-            RandomAccessFile(tmp, "rw").use { it.setLength(total) }
-            val part = total / SEGMENTS
-            val futures = (0 until SEGMENTS).map { i ->
-                val start = i * part
-                val end = if (i == SEGMENTS - 1) total - 1 else start + part - 1
-                executor.submit {
-                    try { downloadRange(t, url, tmp, start, end) } catch (e: Exception) { fail(t, e) }
-                }
-            }
-            futures.forEach { try { it.get() } catch (_: Exception) {} }
-        } else {
-            t.segments = 1
-            try { downloadRange(t, url, tmp, 0L, -1L) } catch (e: Exception) { fail(t, e) }
+    @Synchronized
+    fun resume(t: DownloadTask) {
+        if (t.state != DownloadTask.PAUSED && t.state != DownloadTask.FAILED) return
+        t.paused.set(false); t.abort.set(false); t.cancelled.set(false)
+        t.error = null
+        t.state = DownloadTask.QUEUED
+        executor.execute { process(t) }
+    }
+
+    fun cancel(t: DownloadTask) { t.cancelled.set(true); t.abort.set(true) }
+    fun remove(t: DownloadTask) { if (!t.isActive) { tasks.remove(t); deleteFiles(t) } }
+
+    // ───── حفظ التقدّم على الجهاز حتى يبقى بعد إغلاق التطبيق ─────
+
+    private fun dir(): File = File(appCtx!!.filesDir, "downloads").apply { mkdirs() }
+    private fun partFile(t: DownloadTask, kind: String) = File(dir(), "${t.id}_$kind.part")
+    private fun metaFile(t: DownloadTask) = File(dir(), "${t.id}.json")
+
+    private fun deleteFiles(t: DownloadTask) {
+        metaFile(t).delete()
+        partFile(t, "v").delete(); partFile(t, "a").delete()
+        File(dir(), "${t.id}_o.mp4").delete()
+    }
+
+    private fun partToJson(p: FilePart): JSONObject {
+        val o = JSONObject().put("size", p.size)
+        p.pos?.let { a -> o.put("pos", JSONArray((0 until a.length()).map { a.get(it) })) }
+        return o
+    }
+
+    private fun partFromJson(p: FilePart, o: JSONObject) {
+        p.size = o.optLong("size", -1L)
+        val a = o.optJSONArray("pos") ?: return
+        p.pos = AtomicLongArray(LongArray(a.length()) { a.getLong(it) })
+    }
+
+    private fun save(t: DownloadTask) {
+        synchronized(t) {
+            try {
+                val o = JSONObject()
+                    .put("id", t.id).put("title", t.title).put("url", t.url).put("file", t.fileName)
+                    .put("audioUrl", t.audioUrl ?: "").put("pageUrl", t.pageUrl ?: "")
+                    .put("total", t.total).put("failed", t.state == DownloadTask.FAILED)
+                    .put("error", t.error ?: "")
+                    .put("video", partToJson(t.video)).put("audio", partToJson(t.audio))
+                val tmp = File(dir(), "${t.id}.tmp")
+                tmp.writeText(o.toString())
+                tmp.renameTo(metaFile(t))
+            } catch (_: Exception) {}
         }
+    }
+
+    private fun restore() {
+        val files = dir().listFiles { f -> f.name.endsWith(".json") } ?: return
+        for (f in files.sortedBy { it.nameWithoutExtension.toIntOrNull() ?: 0 }) {
+            try {
+                val o = JSONObject(f.readText())
+                val t = DownloadTask(
+                    o.getInt("id"), o.getString("title"), o.getString("url"), o.getString("file"),
+                    o.optString("audioUrl").ifEmpty { null }, o.optString("pageUrl").ifEmpty { null }
+                )
+                t.total = o.optLong("total", -1L)
+                partFromJson(t.video, o.getJSONObject("video"))
+                partFromJson(t.audio, o.getJSONObject("audio"))
+                t.downloaded.set(t.video.done() + t.audio.done())
+                t.error = o.optString("error").ifEmpty { null }
+                t.state = if (o.optBoolean("failed")) DownloadTask.FAILED else DownloadTask.PAUSED
+                tasks.add(0, t)
+                nextId = maxOf(nextId, t.id + 1)
+            } catch (_: Exception) { f.delete() }
+        }
+    }
+
+    private fun fail(t: DownloadTask, e: Exception) {
+        if (t.cancelled.get() || t.paused.get()) return
+        if (t.abort.compareAndSet(false, true)) {
+            t.expired = e is LinkExpired
+            t.error = e.message ?: e.javaClass.simpleName
+        }
+    }
+
+    /** يجهّز ملف الجزء: يحتفظ بما نزل سابقًا إن كان صالحًا، وإلا يبدأ من الصفر */
+    private fun prepare(part: FilePart, tmp: File, info: Pair<Long, Boolean>) {
+        val (size, ranges) = info
+        if (ranges && size > 0) {
+            if (part.pos != null && part.size == size && tmp.length() == size) return
+            tmp.delete()
+            RandomAccessFile(tmp, "rw").use { it.setLength(size) }
+            part.size = size
+            val n = if (size > 1_000_000L) SEGMENTS else 1
+            part.pos = AtomicLongArray(LongArray(n) { it * (size / n) })
+        } else {
+            tmp.delete()
+            part.size = size
+            part.pos = null
+        }
+    }
+
+    private fun fetchFile(t: DownloadTask, url: String, tmp: File, part: FilePart) {
+        val n = part.pos?.length() ?: 1
+        t.segments = n
+        val futures = (0 until n).map { i ->
+            executor.submit {
+                try { downloadRange(t, url, tmp, part, i) } catch (e: Exception) { fail(t, e) }
+            }
+        }
+        // نحفظ التقدّم دوريًا أثناء التنزيل
+        while (futures.any { !it.isDone }) {
+            Thread.sleep(500)
+            save(t)
+        }
+    }
+
+    /** يجلب روابط جديدة لنفس الجودة (بنفس itag) عندما تنتهي صلاحية القديمة */
+    private fun refreshLinks(t: DownloadTask) {
+        val page = t.pageUrl ?: throw IOException("انتهت صلاحية الرابط، ابدأ التحميل من جديد")
+        val info = StreamInfo.getInfo(ServiceList.YouTube, page)
+        val fresh = info.videoOnlyStreams.map { it.content } +
+            info.videoStreams.map { it.content } + info.audioStreams.map { it.content }
+        fun itag(u: String) = Regex("[?&]itag=(\\d+)").find(u)?.groupValues?.get(1)
+        fun match(old: String): String {
+            val tag = itag(old)
+            return fresh.firstOrNull { tag != null && itag(it) == tag }
+                ?: throw IOException("الجودة نفسها لم تعد متاحة")
+        }
+        t.url = match(t.url)
+        t.audioUrl?.let { t.audioUrl = match(it) }
+        save(t)
+    }
+
+    private fun transfer(t: DownloadTask, vTmp: File, aTmp: File) {
+        val v = probe(t.url)
+        val a = t.audioUrl?.let { probe(it) }
+        if (t.abort.get()) return
+        prepare(t.video, vTmp, v)
+        if (a != null) prepare(t.audio, aTmp, a)
+        t.total = if (v.first > 0 && (a == null || a.first > 0)) v.first + (a?.first ?: 0L) else -1L
+        t.downloaded.set(t.video.done() + t.audio.done())
+        t.state = DownloadTask.DOWNLOADING
+        save(t)
+
+        fetchFile(t, t.url, vTmp, t.video)
+        val audioUrl = t.audioUrl
+        if (audioUrl != null && !t.abort.get()) fetchFile(t, audioUrl, aTmp, t.audio)
     }
 
     private fun process(t: DownloadTask) {
         val ctx = appCtx ?: return
-        val stamp = System.currentTimeMillis()
-        val vTmp = File(ctx.cacheDir, "dl_${t.id}_${stamp}_v.part")
-        val aTmp = File(ctx.cacheDir, "dl_${t.id}_${stamp}_a.part")
-        val oTmp = File(ctx.cacheDir, "dl_${t.id}_${stamp}_o.mp4")
+        val vTmp = partFile(t, "v")
+        val aTmp = partFile(t, "a")
+        val oTmp = File(dir(), "${t.id}_o.mp4")
+        var result = DownloadTask.FAILED
         try {
-            val v = probe(t.url)
-            val a = if (t.audioUrl != null) probe(t.audioUrl) else null
-            t.total = if (v.first > 0 && (a == null || a.first > 0)) v.first + (a?.first ?: 0L) else -1L
-            t.state = DownloadTask.DOWNLOADING
+            var refreshed = false
+            while (true) {
+                t.expired = false
+                try { transfer(t, vTmp, aTmp) } catch (e: LinkExpired) { fail(t, e) }
+                if (!t.expired || refreshed || t.paused.get() || t.cancelled.get()) break
+                refreshed = true
+                t.abort.set(false); t.error = null
+                // قد يضغط المستخدم إيقاف في هذه اللحظة
+                if (t.paused.get() || t.cancelled.get()) { t.abort.set(true); break }
+                refreshLinks(t)
+            }
 
-            fetchFile(t, t.url, vTmp, v.first, v.second)
-            if (a != null && !t.abort.get()) fetchFile(t, t.audioUrl!!, aTmp, a.first, a.second)
-
-            if (t.cancelled.get()) { t.state = DownloadTask.CANCELED; return }
-            if (t.abort.get()) { t.state = DownloadTask.FAILED; return }
-
-            t.state = DownloadTask.SAVING
-            val finalFile = if (a != null) { mux(vTmp, aTmp, oTmp); oTmp } else vTmp
-            saveToGallery(ctx, t, finalFile)
-            t.state = DownloadTask.DONE
+            if (t.cancelled.get()) result = DownloadTask.CANCELED
+            else if (t.paused.get()) result = DownloadTask.PAUSED
+            else if (!t.abort.get()) {
+                t.state = DownloadTask.SAVING
+                val finalFile = if (t.audioUrl != null) { mux(vTmp, aTmp, oTmp); oTmp } else vTmp
+                saveToGallery(ctx, t, finalFile)
+                result = DownloadTask.DONE
+            }
         } catch (e: Exception) {
-            if (t.cancelled.get()) t.state = DownloadTask.CANCELED
-            else { t.error = e.message ?: e.javaClass.simpleName; t.state = DownloadTask.FAILED }
+            result = when {
+                t.cancelled.get() -> DownloadTask.CANCELED
+                t.paused.get() -> DownloadTask.PAUSED
+                else -> { t.error = e.message ?: e.javaClass.simpleName; DownloadTask.FAILED }
+            }
         } finally {
-            vTmp.delete(); aTmp.delete(); oTmp.delete()
+            oTmp.delete()
+            // الأجزاء تُحذف فقط عند الاكتمال أو الإلغاء، وتبقى للإيقاف المؤقت والفشل
+            t.state = result
+            if (result == DownloadTask.DONE || result == DownloadTask.CANCELED) deleteFiles(t)
+            else save(t)
         }
     }
 
@@ -207,25 +376,30 @@ object DownloadCenter {
                 val total = c.getHeaderField("Content-Range")?.substringAfterLast('/')?.trim()?.toLongOrNull() ?: -1L
                 if (total > 0) return Pair(total, true)
             }
+            if (code == 403 || code == 410) throw LinkExpired(code)
             if (code in 200..299) return Pair(c.contentLengthLong, false)
             throw IOException("HTTP $code")
         } finally { c.disconnect() }
     }
 
-    private fun downloadRange(t: DownloadTask, url: String, file: File, start: Long, end: Long) {
-        var pos = start
+    private fun downloadRange(t: DownloadTask, url: String, file: File, part: FilePart, i: Int) {
+        val positions = part.pos
+        val end = if (positions != null) part.end(i) else -1L
         var attempt = 0
         while (!t.abort.get()) {
+            var pos = positions?.get(i) ?: 0L
+            if (positions != null && pos > end) return   // هذا الجزء اكتمل سابقًا
             var conn: HttpURLConnection? = null
             try {
                 conn = URL(url).openConnection() as HttpURLConnection
                 conn.connectTimeout = 15000; conn.readTimeout = 20000
                 conn.setRequestProperty("User-Agent", UA)
-                if (end >= 0) conn.setRequestProperty("Range", "bytes=$pos-$end")
+                if (positions != null) conn.setRequestProperty("Range", "bytes=$pos-$end")
                 conn.connect()
                 val code = conn.responseCode
-                if (end >= 0 && code != 206) throw IOException("HTTP $code")
-                if (end < 0 && code !in 200..299) throw IOException("HTTP $code")
+                if (code == 403 || code == 410) throw LinkExpired(code)
+                if (positions != null && code != 206) throw IOException("HTTP $code")
+                if (positions == null && code !in 200..299) throw IOException("HTTP $code")
                 conn.inputStream.use { input ->
                     RandomAccessFile(file, "rw").use { raf ->
                         raf.seek(pos)
@@ -236,15 +410,17 @@ object DownloadCenter {
                             if (n < 0) break
                             raf.write(buf, 0, n)
                             pos += n
+                            positions?.set(i, pos)
                             t.downloaded.addAndGet(n.toLong())
+                            attempt = 0
                         }
                     }
                 }
-                if (end < 0 || pos > end) return
+                if (positions == null || pos > end) return
                 throw IOException("انقطع الاتصال")
             } catch (e: Exception) {
                 if (t.abort.get()) return
-                if (end < 0 || ++attempt >= 4) throw e
+                if (e is LinkExpired || positions == null || ++attempt >= 4) throw e
                 Thread.sleep(1000L * attempt)
             } finally {
                 conn?.disconnect()
