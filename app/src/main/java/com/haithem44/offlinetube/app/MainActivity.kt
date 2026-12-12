@@ -209,7 +209,7 @@ class MainActivity : AppCompatActivity() {
     private val refreshViews = ArrayList<View>()
     private var spinAnim: ValueAnimator? = null
 
-    private class DlRow(val root: LinearLayout, val title: TextView, val bar: ProgressBar, val status: TextView, val action: TextView) {
+    private class DlRow(val root: LinearLayout, val title: TextView, val bar: ProgressBar, val status: TextView, val action: TextView, val toggle: TextView) {
         var lastBytes = 0L; var lastTime = 0L; var speed = 0L
     }
 
@@ -2293,7 +2293,7 @@ class MainActivity : AppCompatActivity() {
                         .setTitle("اختر الجودة")
                         .setItems(labels) { _, which ->
                             val o = options[which]
-                            DownloadCenter.enqueue(info.name, o.videoUrl, o.ext, o.audioUrl)
+                            DownloadCenter.enqueue(info.name, o.videoUrl, o.ext, o.audioUrl, url)
                             Toast.makeText(this, "بدأ التحميل (${DownloadCenter.SEGMENTS} أجزاء متوازية)", Toast.LENGTH_SHORT).show()
                             showDownloads()
                         }
@@ -2400,6 +2400,18 @@ class MainActivity : AppCompatActivity() {
             if (t.isActive) DownloadCenter.cancel(t) else { DownloadCenter.remove(t); refreshDownloads() }
         }
         top.addView(action, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+        // ── زر الإيقاف المؤقت / الاستكمال ──
+        val toggle = TextView(this)
+        toggle.setTextColor(Color.WHITE); toggle.textSize = 12f
+        toggle.setPadding(dp(12), dp(4), dp(12), dp(4))
+        toggle.background = GradientDrawable().apply { setColor(red); cornerRadius = dp(12).toFloat() }
+        toggle.setOnClickListener {
+            buzz(it)
+            if (t.state == DownloadTask.PAUSED || t.state == DownloadTask.FAILED) DownloadCenter.resume(t)
+            else DownloadCenter.pause(t)
+            refreshDownloads()
+        }
+        top.addView(toggle, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
         root.addView(top)
 
         val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
@@ -2414,7 +2426,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(status)
 
         applyFont(root)
-        return DlRow(root, title, bar, status, action)
+        return DlRow(root, title, bar, status, action, toggle)
     }
 
     private fun fmtSize(b: Long): String =
@@ -2432,7 +2444,16 @@ class MainActivity : AppCompatActivity() {
                 r.lastBytes = done; r.lastTime = now
             }
         }
+        if (t.state != DownloadTask.DOWNLOADING) { r.lastTime = 0L; r.speed = 0L }
         r.action.text = if (t.isActive) "إلغاء" else "إزالة"
+        r.toggle.text = when (t.state) {
+            DownloadTask.PAUSED, DownloadTask.FAILED -> "استكمال"
+            else -> "إيقاف مؤقت"
+        }
+        r.toggle.visibility = when (t.state) {
+            DownloadTask.QUEUED, DownloadTask.DOWNLOADING, DownloadTask.PAUSED, DownloadTask.FAILED -> View.VISIBLE
+            else -> View.GONE
+        }
         when (t.state) {
             DownloadTask.QUEUED -> {
                 r.bar.isIndeterminate = true
@@ -2460,6 +2481,11 @@ class MainActivity : AppCompatActivity() {
             DownloadTask.FAILED -> {
                 r.bar.isIndeterminate = false
                 r.status.text = "فشل: ${t.error ?: ""}"
+            }
+            DownloadTask.PAUSED -> {
+                r.bar.isIndeterminate = false
+                r.bar.progress = if (total > 0) (done * 1000 / total).toInt().coerceIn(0, 1000) else 0
+                r.status.text = if (total > 0) "متوقف مؤقتًا • ${done * 100 / total}% • ${fmtSize(done)} / ${fmtSize(total)}" else "متوقف مؤقتًا"
             }
             DownloadTask.CANCELED -> {
                 r.bar.isIndeterminate = false
