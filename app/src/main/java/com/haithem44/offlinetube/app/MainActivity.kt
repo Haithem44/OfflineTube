@@ -16,6 +16,8 @@ import android.database.ContentObserver
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
@@ -41,8 +43,7 @@ import android.view.GestureDetector
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
-import android.view.SurfaceHolder
-import android.view.SurfaceView
+import android.view.TextureView
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.ViewGroup
@@ -278,7 +279,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rootFrame: FrameLayout
     private lateinit var playerRoot: FrameLayout
     private lateinit var aspectLayout: AspectRatioFrameLayout
-    private lateinit var surfaceView: SurfaceView
+    private lateinit var surfaceView: TextureView
     private lateinit var controls: LinearLayout
     private lateinit var topBar: LinearLayout
     private lateinit var playerTitle: TextView
@@ -286,6 +287,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var seekBar: SeekBar
     private lateinit var timeText: TextView
     private lateinit var speedBtn: TextView
+    private lateinit var colorBtn: TextView
     private lateinit var fsBtn: ImageView
     private lateinit var unlockBtn: ImageView
     private lateinit var hudText: TextView
@@ -1264,13 +1266,8 @@ class MainActivity : AppCompatActivity() {
 
         aspectLayout = AspectRatioFrameLayout(this)
         aspectLayout.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-        surfaceView = SurfaceView(this)
-        surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
-            override fun surfaceCreated(holder: SurfaceHolder) {}
-            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
-            // عند إطفاء الشاشة يُدمَّر السطح: الصوت يستمر، والصورة تعود في onResume
-            override fun surfaceDestroyed(holder: SurfaceHolder) {}
-        })
+        // TextureView (بدل SurfaceView) حتى يمكن تطبيق فلتر الألوان على الفيديو
+        surfaceView = TextureView(this)
         aspectLayout.addView(surfaceView, FrameLayout.LayoutParams(-1, -1))
         playerRoot.addView(aspectLayout, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
 
@@ -1388,6 +1385,20 @@ class MainActivity : AppCompatActivity() {
         speedBtn.setOnClickListener { buzz(it); cycleSpeed() }
         timeRow.addView(speedBtn)
 
+        // ── زر الألوان المشبعة ──
+        colorBtn = TextView(this)
+        colorBtn.text = "ألوان مشبعة"; colorBtn.textSize = 13f
+        colorBtn.setPadding(dp(12), dp(4), dp(12), dp(4))
+        colorBtn.setOnClickListener {
+            buzz(it)
+            prefs.saturated = !prefs.saturated
+            applySaturation()
+            hud(if (prefs.saturated) "🎨 الألوان المشبعة: تشغيل" else "🎨 الألوان المشبعة: إيقاف")
+            showControls()
+        }
+        timeRow.addView(colorBtn, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+        applySaturation()
+
         // صف الأزرار (منفصل عن صف الوقت حتى لا يضيق العرض)
         val btnRow = LinearLayout(this)
         btnRow.orientation = LinearLayout.HORIZONTAL
@@ -1501,6 +1512,20 @@ class MainActivity : AppCompatActivity() {
         playerRoot.addView(commentsPanel, FrameLayout.LayoutParams(dp(320), -1, Gravity.END))
 
         setupGestures()
+    }
+
+    /** 1.0 = الألوان الأصلية، وكلما زادت القيمة زاد التشبّع */
+    private fun applySaturation() {
+        val on = prefs.saturated
+        val paint = if (on) Paint().apply {
+            colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.6f) })
+        } else null
+        surfaceView.setLayerPaint(paint)
+        surfaceView.invalidate()
+        colorBtn.setTextColor(Color.WHITE)
+        colorBtn.background = GradientDrawable().apply {
+            setColor(if (on) red else Color.parseColor("#44FFFFFF")); cornerRadius = dp(12).toFloat()
+        }
     }
 
     private fun setupGestures() {
@@ -1980,7 +2005,7 @@ class MainActivity : AppCompatActivity() {
             .also { player = it }
 
         prepared = false
-        p.setVideoSurfaceView(surfaceView)
+        p.setVideoTextureView(surfaceView)
         p.removeListener(playerListener)
         p.addListener(playerListener)
         p.setPlaybackSpeed(1f)
@@ -2155,7 +2180,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         // السطح يُدمَّر عند إطفاء الشاشة، فنعيد ربطه لتعود الصورة
         if (playerRoot.visibility == View.VISIBLE) {
-            try { player?.setVideoSurfaceView(surfaceView) } catch (_: Exception) {}
+            try { player?.setVideoTextureView(surfaceView) } catch (_: Exception) {}
         }
         if (!firstResume && !skipResumeReload) {
             if (playerRoot.visibility == View.VISIBLE) loadVideos() else reloadVideos(false)
@@ -2480,6 +2505,10 @@ class MainActivity : AppCompatActivity() {
         var folderPath: String
             get() = sp.getString("folder", "") ?: ""
             set(v) { sp.edit().putString("folder", v).apply() }
+
+        var saturated: Boolean
+            get() = sp.getBoolean("saturated", false)
+            set(v) { sp.edit().putBoolean("saturated", v).apply() }
 
         var lastTab: Int
             get() = sp.getInt("tab", 0)
