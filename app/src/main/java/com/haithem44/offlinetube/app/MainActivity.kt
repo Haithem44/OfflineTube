@@ -249,9 +249,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     // Coil: يستخرج إطار الفيديو كصورة مصغّرة ويخزّنها في الذاكرة
+    private val thumbs by lazy { YoutubeThumbnails(applicationContext) }
+
     private val imageLoader: ImageLoader by lazy {
         ImageLoader.Builder(this)
-            .components { add(VideoFrameDecoder.Factory()) }
+            .components {
+                add(VideoFrameDecoder.Factory())
+                add(YoutubeThumbnails.ThumbMapper(applicationContext))
+            }
             .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.25).build() }
             .build()
     }
@@ -1246,6 +1251,10 @@ class MainActivity : AppCompatActivity() {
                 } finally {
                     finishRefresh()
                 }
+                thumbs.fetchMissing(all.toList()) {
+                    imageLoader.memoryCache?.clear()
+                    adapter.notifyDataSetChanged()
+                }
                 try { restorePendingPlayer() } catch (_: Exception) {}
             }
         }
@@ -2205,6 +2214,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        thumbs.stop()
         ui.removeCallbacks(searchRunnable)
         if (::suggest.isInitialized) suggest.dismiss()
         ui.removeCallbacks(dlTicker)
