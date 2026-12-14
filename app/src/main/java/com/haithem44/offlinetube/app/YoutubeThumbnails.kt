@@ -1,150 +1,170 @@
 package com.haithem44.offlinetube
 
-import android.content.Context
-import android.net.Uri
-import android.os.Handler
-import android.os.Looper
-import android.provider.MediaStore
-import coil.map.Mapper
-import coil.request.Options
-import org.json.JSONObject
-import org.schabi.newpipe.extractor.ServiceList
-import org.schabi.newpipe.extractor.search.SearchInfo
-import org.schabi.newpipe.extractor.stream.StreamInfoItem
-import java.io.File
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
-import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
+import android.content.pm.ActivityInfo
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 
-/** يجلب الغلاف الأصلي من يوتيوب أو تيك توك مرة واحدة ويحفظه للعمل بدون إنترنت */
-class YoutubeThumbnails(private val context: Context) {
+class YoutubeTab(
+    private val activity: MainActivity,
+    private val getFolderPath: () -> String,
+    private val onReload: () -> Unit,
+    private val onPlay: (VideoItem) -> Unit,
+    private val onDownload: (String?) -> Unit
+) {
+    val view: FrameLayout = FrameLayout(activity)
+    private var web: WebView? = null
+    private var initialized = false
+    private var fab: ImageButton? = null
 
-    private val worker = Executors.newSingleThreadExecutor()
-    private val ui = Handler(Looper.getMainLooper())
-    private val running = AtomicBoolean(false)
-    @Volatile private var stopped = false
+    // ملء الشاشة لفيديو يوتيوب
+    private var fullView: View? = null
+    private var fullCallback: WebChromeClient.CustomViewCallback? = null
+    private var oldOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
 
-    /** يجعل Coil يعرض الغلاف المحفوظ بدل لقطة الفيديو (إن وُجد) */
-    class ThumbMapper(private val context: Context) : Mapper<Uri, File> {
-        override fun map(data: Uri, options: Options): File? {
-            if (data.authority != MediaStore.AUTHORITY) return null
-            val id = data.lastPathSegment?.toLongOrNull() ?: return null
-            return File(dir(context), "$id.jpg").takeIf { it.exists() }
-        }
+    private fun isWatchUrl(url: String?): Boolean =
+        url != null && (url.contains("/watch") || url.contains("youtu.be/") || url.contains("/shorts/"))
+
+    private fun updateFab(url: String?) {
+        fab?.visibility = if (isWatchUrl(url)) View.VISIBLE else View.GONE
     }
 
-    fun fetchMissing(videos: List<VideoItem>, onUpdate: () -> Unit) {
-        if (stopped || !running.compareAndSet(false, true)) return
-        worker.execute {
-            var found = 0
-            var errors = 0
+    private fun enterFullscreen(v: View, callback: WebChromeClient.CustomViewCallback) {
+        if (fullView != null) { callback.onCustomViewHidden(); return }
+        fullView = v
+        fullCallback = callback
+        oldOrientation = activity.requestedOrientation
+
+        v.setBackgroundColor(Color.BLACK)
+        v.keepScreenOn = true
+        v.elevation = 100 * activity.resources.displayMetrics.density
+        (activity.window.decorView as ViewGroup).addView(v, FrameLayout.LayoutParams(-1, -1))
+
+        // فيديوهات Shorts طولية فلا نقلب الشاشة لها
+        if (web?.url?.contains("/shorts/") != true) {
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+        WindowCompat.setDecorFitsSystemWindows(activity.window, false)
+        val bars = WindowInsetsControllerCompat(activity.window, activity.window.decorView)
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars.hide(WindowInsetsCompat.Type.systemBars())
+    }
+
+    private fun exitFullscreen() {
+        val v = fullView ?: return
+        fullView = null
+        (activity.window.decorView as ViewGroup).removeView(v)
+        activity.requestedOrientation = oldOrientation
+        WindowCompat.setDecorFitsSystemWindows(activity.window, true)
+        WindowInsetsControllerCompat(activity.window, activity.window.decorView)
+            .show(WindowInsetsCompat.Type.systemBars())
+        fullCallback?.onCustomViewHidden()
+        fullCallback = null
+    }
+
+    fun isInitialized(): Boolean = initialized
+
+    fun reload() { web?.reload() }
+
+    fun onShown() {
+        if (!initialized) {
+            initialized = true
+            setupWebView()
+        }
+        web?.onResume()
+    }
+
+    fun onHidden() {
+        exitFullscreen()
+        web?.onPause()
+    }
+
+    /** تحرير الـ WebView لمنع تسرب الذاكرة. */
+    fun onDestroy() {
+        exitFullscreen()
+        web?.let {
             try {
-                val folder = dir(context)
-                for (v in videos) {
-                    // 3 أخطاء متتالية تعني غالبًا عدم وجود إنترنت
-                    if (stopped || errors >= 3) break
-                    val image = File(folder, "${v.id}.jpg")
-                    val none = File(folder, "${v.id}.none2")
-                    if (image.exists() || none.exists()) continue
-                    try {
-                        val tiktok = tiktokId(v)
-                        val ok = if (tiktok != null) downloadTiktok(tiktok, image)
-                                 else findVideoId(v)?.let { download(it, image) } == true
-                        if (ok) {
-                            found++
-                            if (found % 5 == 0) notifyUi(onUpdate)
-                        } else {
-                            none.createNewFile()
-                        }
-                        errors = 0
-                        Thread.sleep(400)
-                    } catch (_: Exception) {
-                        errors++
-                    }
-                }
-            } finally {
-                running.set(false)
-                if (found % 5 != 0) notifyUi(onUpdate)
+                view.removeView(it)
+                it.stopLoading()
+                it.destroy()
+            } catch (_: Exception) {}
+        }
+        web = null
+    }
+
+    fun handleBack(): Boolean {
+        // زر الرجوع يخرج من ملء الشاشة أولاً
+        if (fullView != null) { exitFullscreen(); return true }
+        val w = web ?: return false
+        if (w.canGoBack()) { w.goBack(); return true }
+        return false
+    }
+
+    private fun setupWebView() {
+        val w = WebView(activity)
+        web = w
+        w.settings.javaScriptEnabled = true
+        w.settings.domStorageEnabled = true
+        w.settings.mediaPlaybackRequiresUserGesture = false
+        w.settings.loadWithOverviewMode = true
+        w.settings.useWideViewPort = true
+
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
+
+        w.webChromeClient = object : WebChromeClient() {
+            override fun onShowCustomView(v: View, callback: CustomViewCallback) {
+                enterFullscreen(v, callback)
+            }
+            override fun onHideCustomView() {
+                exitFullscreen()
             }
         }
-    }
-
-    fun stop() {
-        stopped = true
-        worker.shutdownNow()
-    }
-
-    private fun notifyUi(onUpdate: () -> Unit) {
-        ui.post { if (!stopped) onUpdate() }
-    }
-
-    /** نقبل النتيجة فقط إذا تطابقت المدة (بفارق ثانيتين) حتى لا يظهر غلاف خاطئ */
-    private fun findVideoId(v: VideoItem): String? {
-        val query = v.title
-            .replace('_', ' ')
-            .replace(Regex("\\(\\d+\\)$|\\b(144|240|360|480|720|1080|1440|2160)p\\b"), " ")
-            .trim()
-        if (query.isEmpty() || v.duration <= 0) return null
-        val handler = ServiceList.YouTube.searchQHFactory.fromQuery(query)
-        val info = SearchInfo.getInfo(ServiceList.YouTube, handler)
-        val seconds = v.duration / 1000
-        val match = info.relatedItems
-            .filterIsInstance<StreamInfoItem>()
-            .firstOrNull { Math.abs(it.duration - seconds) <= 2 }
-            ?: return null
-        return Regex("(?:v=|youtu\\.be/|shorts/)([A-Za-z0-9_-]{11})")
-            .find(match.url)?.groupValues?.get(1)
-    }
-
-    /** رقم فيديو تيك توك (19 رقمًا) من اسم الملف إن وُجد */
-    private fun tiktokId(v: VideoItem): String? {
-        val name = context.contentResolver.query(
-            v.uri, arrayOf(MediaStore.Video.Media.DISPLAY_NAME), null, null, null
-        )?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: return null
-        return Regex("(?<!\\d)[67]\\d{18}(?!\\d)").find(name)?.value
-    }
-
-    private fun downloadTiktok(id: String, target: File): Boolean {
-        val page = "https://www.tiktok.com/@_/video/$id"
-        val conn = URL("https://www.tiktok.com/oembed?url=" + Uri.encode(page))
-            .openConnection() as HttpURLConnection
-        conn.connectTimeout = 10000
-        conn.readTimeout = 10000
-        val cover = try {
-            val code = conn.responseCode
-            if (code == 429 || code >= 500) throw IOException("HTTP $code")
-            if (code != 200) return false
-            JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                .optString("thumbnail_url")
-        } finally {
-            conn.disconnect()
+        w.webViewClient = object : WebViewClient() {
+            @Suppress("OVERRIDE_DEPRECATION")
+            override fun doUpdateVisitedHistory(v: WebView?, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(v, url, isReload)
+                updateFab(url)
+            }
+            override fun onPageFinished(v: WebView?, url: String?) {
+                super.onPageFinished(v, url)
+                updateFab(url)
+            }
+            @Suppress("OVERRIDE_DEPRECATION")
+            override fun shouldOverrideUrlLoading(v: WebView?, url: String?): Boolean {
+                if (url != null && (url.contains("youtube.com/watch") || url.contains("youtu.be/"))) {
+                    v?.loadUrl(url)
+                    return true
+                }
+                return false
+            }
         }
-        return cover.isNotEmpty() && save(cover, target)
-    }
+        w.loadUrl("https://m.youtube.com")
+        view.addView(w, FrameLayout.LayoutParams(-1, -1))
 
-    private fun download(videoId: String, target: File): Boolean =
-        listOf("maxresdefault", "hq720", "mqdefault").any {
-            save("https://i.ytimg.com/vi/$videoId/$it.jpg", target)
-        }
-
-    private fun save(url: String, target: File): Boolean {
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout = 10000
-        conn.readTimeout = 10000
-        try {
-            if (conn.responseCode != 200) return false
-            val tmp = File(target.path + ".tmp")
-            conn.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
-            return tmp.renameTo(target)
-        } finally {
-            conn.disconnect()
-        }
-    }
-
-    companion object {
-        fun dir(context: Context): File =
-            File(context.filesDir, "yt_thumbs").apply { mkdirs() }
+        val d = activity.resources.displayMetrics.density
+        val b = ImageButton(activity)
+        b.setImageDrawable(IconDrawable(IconDrawable.DOWNLOAD, Color.WHITE))
+        b.background = GradientDrawable().apply { setColor(Color.parseColor("#FF0000")); shape = GradientDrawable.OVAL }
+        b.elevation = 8 * d
+        val pad = (15 * d).toInt()
+        b.setPadding(pad, pad, pad, pad)
+        b.visibility = View.GONE
+        b.contentDescription = "تحميل الفيديو"
+        b.setOnClickListener { onDownload(w.url) }
+        val m = (16 * d).toInt()
+        view.addView(b, FrameLayout.LayoutParams((56 * d).toInt(), (56 * d).toInt(), Gravity.BOTTOM or Gravity.END).apply { setMargins(m, m, m, m) })
+        fab = b
     }
 }
