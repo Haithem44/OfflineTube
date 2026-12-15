@@ -2343,17 +2343,10 @@ class MainActivity : AppCompatActivity() {
         if (playerRoot.visibility == View.VISIBLE) {
             try { player?.setVideoSurfaceView(surfaceView) } catch (_: Exception) {}
         }
-        if (!firstResume && !skipResumeReload) {
-            if (playerRoot.visibility == View.VISIBLE) loadVideos() else reloadVideos(false)
-        }
+        // لا تحديث تلقائي عند العودة للتطبيق ولا عند تغيّر ملفات الجهاز:
+        // القائمة تتحدّث فقط بزر التحديث أو بالسحب للأسفل
         firstResume = false
         skipResumeReload = false
-        if (!observerRegistered) {
-            try {
-                contentResolver.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, mediaObserver)
-                observerRegistered = true
-            } catch (_: Exception) {}
-        }
     }
 
     override fun onStop() {
@@ -2429,6 +2422,26 @@ class MainActivity : AppCompatActivity() {
                             val best = list.maxByOrNull { it.bitrate } ?: list.first()
                             options.add(QualityOption("${best.resolution} • mp4 (دمج صوت)", best.content, bestAudio.content, "mp4"))
                         }
+                }
+                // 1440p / 2160p (4K) وما فوق: VP9 + Opus داخل WebM (الدمج يحتاج أندرويد 10+)
+                if (Build.VERSION.SDK_INT >= 29) {
+                    val opus = info.audioStreams
+                        .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP &&
+                                  it.format?.suffix == "webm" && it.codec?.startsWith("opus") == true }
+                        .maxByOrNull { it.averageBitrate }
+                    if (opus != null) {
+                        info.videoOnlyStreams
+                            .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP &&
+                                      it.format?.suffix == "webm" &&
+                                      it.codec?.startsWith("vp09") == true &&
+                                      it.height >= 1440 }
+                            .groupBy { it.height to (it.codec?.startsWith("vp09.02") == true) }
+                            .forEach { (key, list) ->
+                                val best = list.maxByOrNull { it.bitrate } ?: list.first()
+                                val hdr = if (key.second) " HDR" else ""
+                                options.add(QualityOption("${best.resolution} • WebM VP9$hdr (دمج صوت)", best.content, opus.content, "webm"))
+                            }
+                    }
                 }
                 // جودات جاهزة بصوتها (غالبًا 360p)
                 val haveHeights = options.map { it.label.substringBefore("p") }.toSet()
@@ -2656,7 +2669,7 @@ class MainActivity : AppCompatActivity() {
     private fun refreshDownloads() {
         val tasks = DownloadCenter.tasks
         val active = tasks.count { it.isActive }
-        for (t in tasks) { if (t.state == DownloadTask.DONE && notifiedDone.add(t.id)) loadVideos() }
+        // لا تحديث تلقائي عند اكتمال التنزيل: اضغط زر التحديث ليظهر الفيديو الجديد
         dlBadge.visibility = if (active > 0) View.VISIBLE else View.GONE
         dlBadge.text = active.toString()
         if (dlPanel.visibility != View.VISIBLE) return
