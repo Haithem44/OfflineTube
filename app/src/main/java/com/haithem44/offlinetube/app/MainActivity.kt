@@ -43,7 +43,7 @@ import android.view.GestureDetector
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
-import android.view.TextureView
+import android.view.SurfaceView
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.ViewGroup
@@ -385,7 +385,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rootFrame: FrameLayout
     private lateinit var playerRoot: FrameLayout
     private lateinit var aspectLayout: AspectRatioFrameLayout
-    private lateinit var surfaceView: TextureView
+    private lateinit var surfaceView: SurfaceView
     private lateinit var controls: LinearLayout
     private lateinit var topBar: LinearLayout
     private lateinit var playerTitle: TextView
@@ -1386,8 +1386,8 @@ class MainActivity : AppCompatActivity() {
 
         aspectLayout = AspectRatioFrameLayout(this)
         aspectLayout.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-        // TextureView (بدل SurfaceView) حتى يمكن تطبيق فلتر الألوان على الفيديو
-        surfaceView = TextureView(this)
+        // SurfaceView: عرض مباشر بألوان أصفى ودعم أفضل لـ HDR (لا يدعم فلتر الألوان)
+        surfaceView = SurfaceView(this)
         aspectLayout.addView(surfaceView, FrameLayout.LayoutParams(-1, -1))
         playerRoot.addView(aspectLayout, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
 
@@ -1636,26 +1636,8 @@ class MainActivity : AppCompatActivity() {
 
     /** 1.0 = الألوان الأصلية، وكلما زادت القيمة زاد التشبّع */
     private fun applySaturation() {
-        val on = prefs.saturated
-        val paint = if (on) Paint().apply {
-            val cm = ColorMatrix().apply { setSaturation(1.3f) }
-            // تباين خفيف: يعمّق الألوان الداكنة ويصفّي الفاتحة
-            val k = 1.1f
-            val t = (1f - k) * 128f
-            cm.postConcat(ColorMatrix(floatArrayOf(
-                k, 0f, 0f, 0f, t,
-                0f, k, 0f, 0f, t,
-                0f, 0f, k, 0f, t,
-                0f, 0f, 0f, 1f, 0f
-            )))
-            colorFilter = ColorMatrixColorFilter(cm)
-        } else null
-        surfaceView.setLayerPaint(paint)
-        surfaceView.invalidate()
-        colorBtn.setTextColor(Color.WHITE)
-        colorBtn.background = GradientDrawable().apply {
-            setColor(if (on) red else Color.parseColor("#44FFFFFF")); cornerRadius = dp(12).toFloat()
-        }
+        // SurfaceView لا يدعم فلتر الألوان، لذلك يُخفى الزر
+        colorBtn.visibility = View.GONE
     }
 
     private fun setupGestures() {
@@ -2135,7 +2117,7 @@ class MainActivity : AppCompatActivity() {
             .also { player = it }
 
         prepared = false
-        p.setVideoTextureView(surfaceView)
+        p.setVideoSurfaceView(surfaceView)
         p.removeListener(playerListener)
         p.addListener(playerListener)
         p.setPlaybackSpeed(1f)
@@ -2314,7 +2296,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         // السطح يُدمَّر عند إطفاء الشاشة، فنعيد ربطه لتعود الصورة
         if (playerRoot.visibility == View.VISIBLE) {
-            try { player?.setVideoTextureView(surfaceView) } catch (_: Exception) {}
+            try { player?.setVideoSurfaceView(surfaceView) } catch (_: Exception) {}
         }
         if (!firstResume && !skipResumeReload) {
             if (playerRoot.visibility == View.VISIBLE) loadVideos() else reloadVideos(false)
