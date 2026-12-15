@@ -1638,7 +1638,17 @@ class MainActivity : AppCompatActivity() {
     private fun applySaturation() {
         val on = prefs.saturated
         val paint = if (on) Paint().apply {
-            colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.6f) })
+            val cm = ColorMatrix().apply { setSaturation(1.3f) }
+            // تباين خفيف: يعمّق الألوان الداكنة ويصفّي الفاتحة
+            val k = 1.1f
+            val t = (1f - k) * 128f
+            cm.postConcat(ColorMatrix(floatArrayOf(
+                k, 0f, 0f, 0f, t,
+                0f, k, 0f, 0f, t,
+                0f, 0f, k, 0f, t,
+                0f, 0f, 0f, 1f, 0f
+            )))
+            colorFilter = ColorMatrixColorFilter(cm)
         } else null
         surfaceView.setLayerPaint(paint)
         surfaceView.invalidate()
@@ -2689,7 +2699,7 @@ class MainActivity : AppCompatActivity() {
             set(v) { sp.edit().putString("folder", v).apply() }
 
         var saturated: Boolean
-            get() = sp.getBoolean("saturated", false)
+            get() = sp.getBoolean("saturated", true)
             set(v) { sp.edit().putBoolean("saturated", v).apply() }
 
         var lastTab: Int
