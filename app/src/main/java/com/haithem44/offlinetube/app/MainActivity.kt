@@ -413,6 +413,7 @@ class MainActivity : AppCompatActivity() {
     private var current: VideoItem? = null
     private var videoW = 0
     private var videoH = 0
+    private var currentHdr = false
     private var userSeeking = false
     private var lastSaveTime = 0L
     private var locked = false
@@ -494,6 +495,8 @@ class MainActivity : AppCompatActivity() {
                 else -> ""
             }
             val isHdr = type.isNotEmpty()
+            currentHdr = isHdr
+            if (isHdr && prefs.cinematic) applySaturation()
             var screenHdr = false
             if (Build.VERSION.SDK_INT >= 26) {
                 @Suppress("DEPRECATION")
@@ -1554,9 +1557,13 @@ class MainActivity : AppCompatActivity() {
         colorBtn.setPadding(dp(12), dp(4), dp(12), dp(4))
         colorBtn.setOnClickListener {
             buzz(it)
-            prefs.saturated = !prefs.saturated
+            prefs.cinematic = !prefs.cinematic
             applySaturation()
-            hud(if (prefs.saturated) "🎨 الألوان المشبعة: تشغيل" else "🎨 الألوان المشبعة: إيقاف")
+            hud(when {
+                !prefs.cinematic -> "🎬 الوضع السينمائي: إيقاف"
+                currentHdr -> "🎬 السينمائي مُعطّل لفيديو HDR (للحفاظ على ألوانه)"
+                else -> "🎬 الوضع السينمائي: تشغيل"
+            })
             showControls()
         }
         timeRow.addView(colorBtn, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
@@ -1678,9 +1685,27 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 1.0 = الألوان الأصلية، وكلما زادت القيمة زاد التشبّع */
+    /** تأثيرات الوضع السينمائي: دفء خفيف + تباين + تشبّع + سطوع بسيط (تُطبَّق بمعالجة GPU على السطح) */
+    @androidx.annotation.OptIn(UnstableApi::class)
+    private fun cinematicEffects(): List<androidx.media3.common.Effect> = listOf(
+        androidx.media3.effect.RgbAdjustment.Builder().setRedScale(1.04f).setBlueScale(0.96f).build(),
+        androidx.media3.effect.Contrast(0.15f),
+        androidx.media3.effect.HslAdjustment.Builder().adjustSaturation(12f).build(),
+        androidx.media3.effect.Brightness(0.02f)
+    )
+
+    /** يطبّق/يزيل الوضع السينمائي. يُعطَّل تلقائياً لفيديو HDR حتى لا تُحوَّل ألوانه إلى SDR. */
+    @androidx.annotation.OptIn(UnstableApi::class)
     private fun applySaturation() {
-        // SurfaceView لا يدعم فلتر الألوان، لذلك يُخفى الزر
-        colorBtn.visibility = View.GONE
+        val on = prefs.cinematic && !currentHdr
+        try { player?.setVideoEffects(if (on) cinematicEffects() else emptyList()) } catch (_: Exception) {}
+        colorBtn.text = if (on) "🎬 سينمائي ✓" else "🎬 سينمائي"
+        colorBtn.setTextColor(Color.WHITE)
+        colorBtn.background = GradientDrawable().apply {
+            setColor(if (on) Color.parseColor("#CCE62117") else Color.parseColor("#44FFFFFF"))
+            cornerRadius = dp(12).toFloat()
+        }
+        colorBtn.visibility = View.VISIBLE
     }
 
     private fun setupGestures() {
@@ -2161,6 +2186,8 @@ class MainActivity : AppCompatActivity() {
 
         prepared = false
         p.setVideoSurfaceView(surfaceView)
+        currentHdr = false
+        applySaturation()
         p.removeListener(playerListener)
         p.addListener(playerListener)
         p.setPlaybackSpeed(1f)
@@ -2424,18 +2451,26 @@ class MainActivity : AppCompatActivity() {
                         }
                 }
                 // 1440p / 2160p (4K) وما فوق: VP9 + Opus داخل WebM (الدمج يحتاج أندرويد 10+)
+                // يوتيوب يكتب ترميز VP9 أحياناً "vp9" وأحياناً "vp09.xx" فنقبل الاثنين
                 if (Build.VERSION.SDK_INT >= 29) {
                     val opus = info.audioStreams
                         .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP &&
-                                  it.format?.suffix == "webm" && it.codec?.startsWith("opus") == true }
+                                  it.format?.suffix == "webm" &&
+                                  it.codec.orEmpty().let { c -> c.isEmpty() || c.contains("opus", ignoreCase = true) } }
                         .maxByOrNull { it.averageBitrate }
                     if (opus != null) {
                         info.videoOnlyStreams
-                            .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP &&
-                                      it.format?.suffix == "webm" &&
-                                      it.codec?.startsWith("vp09") == true &&
-                                      it.height >= 1440 }
-                            .groupBy { it.height to (it.codec?.startsWith("vp09.02") == true) }
+                            .filter { v ->
+                                val c = v.codec.orEmpty()
+                                v.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP &&
+                                    v.format?.suffix == "webm" &&
+                                    (c.isEmpty() || c.startsWith("vp9") || c.startsWith("vp09")) &&
+                                    v.height >= 1440
+                            }
+                            .groupBy { v ->
+                                val c = v.codec.orEmpty()
+                                v.height to (c.startsWith("vp09.02") || c.startsWith("vp9.2"))
+                            }
                             .forEach { (key, list) ->
                                 val best = list.maxByOrNull { it.bitrate } ?: list.first()
                                 val hdr = if (key.second) " HDR" else ""
@@ -2741,6 +2776,10 @@ class MainActivity : AppCompatActivity() {
         var saturated: Boolean
             get() = sp.getBoolean("saturated", true)
             set(v) { sp.edit().putBoolean("saturated", v).apply() }
+
+        var cinematic: Boolean
+            get() = sp.getBoolean("cinematic", true)
+            set(v) { sp.edit().putBoolean("cinematic", v).apply() }
 
         var lastTab: Int
             get() = sp.getInt("tab", 0)
