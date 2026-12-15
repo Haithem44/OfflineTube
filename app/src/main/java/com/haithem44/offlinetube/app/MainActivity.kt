@@ -473,8 +473,36 @@ class MainActivity : AppCompatActivity() {
             videoW = videoSize.width; videoH = videoSize.height
             if (videoH > 0) {
                 aspectLayout.setAspectRatio(videoW.toFloat() / videoH.toFloat())
-                if (videoW >= 3840 || videoH >= 2160) hud("4K  ${videoW}×${videoH}")
             }
+        }
+
+        /** يعرض دقة الفيديو ونوع HDR، ويفعّل وضع HDR في الشاشة فقط إذا كانت تدعمه */
+        @androidx.annotation.OptIn(UnstableApi::class)
+        override fun onRenderedFirstFrame() {
+            val f = player?.videoFormat ?: return
+            val long = maxOf(f.width, f.height)
+            val short = minOf(f.width, f.height)
+            val res = when {
+                long >= 3840 || short >= 2160 -> "4K"
+                long >= 2560 || short >= 1440 -> "2K"
+                long >= 1920 || short >= 1080 -> "FHD"
+                else -> "${short}p"
+            }
+            val type = when (f.colorInfo?.colorTransfer) {
+                C.COLOR_TRANSFER_ST2084 -> "HDR (PQ)"
+                C.COLOR_TRANSFER_HLG -> "HDR (HLG)"
+                else -> ""
+            }
+            val isHdr = type.isNotEmpty()
+            var screenHdr = false
+            if (Build.VERSION.SDK_INT >= 26) {
+                @Suppress("DEPRECATION")
+                screenHdr = windowManager.defaultDisplay.isHdr
+                window.colorMode = if (isHdr && screenHdr) ActivityInfo.COLOR_MODE_HDR
+                                   else ActivityInfo.COLOR_MODE_DEFAULT
+            }
+            val note = if (isHdr && !screenHdr) " (الشاشة لا تدعم HDR)" else ""
+            hud(res + if (isHdr) " • $type$note" else "")
         }
     }
 
@@ -1046,10 +1074,25 @@ class MainActivity : AppCompatActivity() {
         return nav
     }
 
+    /** يفتح القسم ثم يرجع القائمة لأولها (حتى لو كنت في نفس القسم ومتمرراً لأسفل) */
+    private fun openSection(idx: Int) {
+        selectTab(idx)
+        hideResultsPanel()
+        scrollToTop()
+    }
+
+    private fun scrollToTop() {
+        val lm = recycler.layoutManager as LinearLayoutManager
+        recycler.stopScroll()
+        // القفز قريباً من الأعلى أولاً حتى لا يطول التمرير
+        if (lm.findFirstVisibleItemPosition() > 8) recycler.scrollToPosition(8)
+        recycler.post { recycler.smoothScrollToPosition(0) }
+    }
+
     private fun handleNav(i: Int) {
         when (i) {
-            0 -> selectTab(0)
-            1 -> selectTab(SHORTS_TAB)
+            0 -> openSection(0)
+            1 -> openSection(SHORTS_TAB)
             2 -> {
                 searchBox.requestFocus()
                 val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
@@ -1553,7 +1596,7 @@ class MainActivity : AppCompatActivity() {
         homeBtn.setImageDrawable(IconDrawable(IconDrawable.HOME, Color.WHITE))
         homeBtn.background = null
         homeBtn.contentDescription = "الرئيسية"
-        homeBtn.setOnClickListener { buzz(it); closePlayer(); selectTab(0) }
+        homeBtn.setOnClickListener { buzz(it); closePlayer(); openSection(0) }
         btnRow.addView(homeBtn, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(4); marginEnd = dp(4) })
 
         fsBtn = ImageButton(this)
@@ -2147,6 +2190,8 @@ class MainActivity : AppCompatActivity() {
         val c = current
         if (p != null && c != null && prepared) saveProgress(p, c)
         playerRoot.visibility = View.GONE
+        // إعادة وضع الألوان الافتراضي حتى لا يبقى HDR مفعّلاً في قوائم التطبيق
+        if (Build.VERSION.SDK_INT >= 26) window.colorMode = ActivityInfo.COLOR_MODE_DEFAULT
         playerRoot.keepScreenOn = false
         if (fullscreen) setFullscreen(false)
         p?.stop()
