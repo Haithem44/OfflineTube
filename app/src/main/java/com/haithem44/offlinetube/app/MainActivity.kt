@@ -549,8 +549,8 @@ class MainActivity : AppCompatActivity() {
         DownloadCenter.init(this)
         try { NewPipe.init(SimpleDownloader()) } catch (_: Exception) {}
         folderPath = prefs.folderPath
-        // عند كل فتح جديد للتطبيق: خلط جديد للقائمة فيظهر فيديو مختلف في الأعلى
-        shuffleNext = savedInstanceState == null
+        // لا خلط تلقائي عند الفتح: الخلط فقط عند زر التحديث أو السحب للأسفل
+        shuffleNext = false
         tab = savedInstanceState?.getInt("tab") ?: prefs.lastTab
         query = savedInstanceState?.getString("query") ?: ""
         otherQuery = savedInstanceState?.getString("otherQuery") ?: ""
