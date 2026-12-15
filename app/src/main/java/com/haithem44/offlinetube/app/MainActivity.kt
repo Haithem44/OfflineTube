@@ -84,6 +84,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import coil.ImageLoader
 import coil.decode.VideoFrameDecoder
+import coil.load
 import coil.memory.MemoryCache
 import org.schabi.newpipe.extractor.MediaFormat as NpFormat
 import org.schabi.newpipe.extractor.NewPipe
@@ -180,9 +181,109 @@ class MainActivity : AppCompatActivity() {
     // ── البحث الذكي (SmartSearch.kt) ──
     private val smart = SmartSearch()
     private lateinit var suggest: SearchSuggest
+    // ملاحظة: لوحة النتائج الجديدة (resultsPanel) حلّت محل قائمة الاقتراحات، لذلك لا نستدعي suggest.update هنا
     private val searchRunnable = Runnable {
         applyFilter()
-        if (::suggest.isInitialized) suggest.update(query)
+    }
+
+    // ───────────── لوحة نتائج البحث (بطاقات أفقية بحركة 3D) ─────────────
+    private lateinit var resultsPanel: HorizontalScrollView
+    private lateinit var resultsRow: LinearLayout
+    private var resultsKey = ""
+
+    private fun buildResultsPanel() {
+        resultsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            clipChildren = false
+        }
+        resultsPanel = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            clipChildren = false
+            setBackgroundColor(Color.parseColor("#F0151515"))
+            elevation = dp(12).toFloat()
+            visibility = View.GONE
+            addView(resultsRow)
+        }
+    }
+
+    private fun resultCard(v: VideoItem): View {
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL
+        card.background = GradientDrawable().apply { setColor(Color.parseColor("#1F1F1F")); cornerRadius = dp(14).toFloat() }
+        card.elevation = dp(6).toFloat()
+        card.setPadding(dp(6), dp(6), dp(6), dp(8))
+
+        val img = ImageView(this)
+        img.scaleType = ImageView.ScaleType.CENTER_CROP
+        img.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, o: Outline) { o.setRoundRect(0, 0, view.width, view.height, dp(10).toFloat()) }
+        }
+        img.clipToOutline = true
+        img.load(v.uri, imageLoader)
+        card.addView(img, LinearLayout.LayoutParams(dp(150), dp(88)))
+
+        val t = TextView(this)
+        t.text = v.title; t.setTextColor(Color.WHITE); t.textSize = 12f
+        t.maxLines = 2; t.ellipsize = android.text.TextUtils.TruncateAt.END
+        t.typeface = fontRegular
+        t.setPadding(dp(2), dp(6), dp(2), 0)
+        card.addView(t, LinearLayout.LayoutParams(dp(150), -2))
+
+        // ميل 3D عند اللمس
+        card.cameraDistance = 9000f * resources.displayMetrics.density
+        card.setOnTouchListener { view, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    val nx = (e.x / view.width - 0.5f) * 2f
+                    view.animate().rotationY(nx * 10f).scaleX(0.95f).scaleY(0.95f).setDuration(120).start()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    view.animate().rotationY(0f).scaleX(1f).scaleY(1f).setDuration(160).start()
+            }
+            false
+        }
+        card.setOnClickListener {
+            buzz(it)
+            openPlayer(v)              // يحفظ البحث في السجل
+            hideResultsPanel()
+            searchBox.setText("")      // الخانة ترجع كما كانت
+            searchBox.clearFocus()
+            (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                .hideSoftInputFromWindow(searchBox.windowToken, 0)
+        }
+        return card
+    }
+
+    private fun hideResultsPanel() {
+        if (::resultsPanel.isInitialized) { resultsPanel.visibility = View.GONE; resultsKey = "" }
+    }
+
+    private fun updateResultsPanel(list: List<VideoItem>, searching: Boolean) {
+        if (!::resultsPanel.isInitialized) return
+        if (!searching || tab == YT_TAB || playerRoot.visibility == View.VISIBLE || list.isEmpty()) {
+            hideResultsPanel(); return
+        }
+        val top = list.take(12)
+        val key = top.joinToString(",") { it.id.toString() }
+        if (key == resultsKey) return          // نفس النتائج: لا إعادة بناء ولا وميض
+        resultsKey = key
+        resultsRow.removeAllViews()
+        top.forEachIndexed { i, v ->
+            val c = resultCard(v)
+            resultsRow.addView(c, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+            // دخول 3D متتابع
+            c.alpha = 0f; c.rotationY = -60f; c.translationX = dp(50).toFloat()
+            c.post {
+                c.pivotX = c.width / 2f; c.pivotY = c.height / 2f
+                c.animate().alpha(1f).rotationY(0f).translationX(0f)
+                    .setStartDelay(i * 60L).setDuration(380)
+                    .setInterpolator(DecelerateInterpolator()).start()
+            }
+        }
+        resultsPanel.scrollTo(0, 0)
+        resultsPanel.visibility = View.VISIBLE
     }
 
     private lateinit var refreshBar: TextView
@@ -465,6 +566,9 @@ class MainActivity : AppCompatActivity() {
                     else if (commentsPanel.visibility == View.VISIBLE) hideComments()
                     else if (fullscreen) setFullscreen(false)
                     else closePlayer()
+                } else if (::resultsPanel.isInitialized && resultsPanel.visibility == View.VISIBLE) {
+                    // الرجوع يغلق لوحة النتائج أولًا
+                    hideResultsPanel()
                 } else if (tab == YT_TAB) {
                     if (!ytTab.handleBack()) selectTab(0)
                 } else {
@@ -559,6 +663,10 @@ class MainActivity : AppCompatActivity() {
         listFrame.addView(ytPanel, FrameLayout.LayoutParams(-1, -1))
         ytPanel.visibility = if (tab == YT_TAB) View.VISIBLE else View.GONE
         if (tab == YT_TAB) ytTab.onShown()
+
+        // ── لوحة نتائج البحث (تظهر أعلى القائمة تحت خانة البحث) ──
+        buildResultsPanel()
+        listFrame.addView(resultsPanel, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
         refreshBar = TextView(this)
         refreshBar.text = "↻ جارٍ التحديث..."
@@ -883,6 +991,7 @@ class MainActivity : AppCompatActivity() {
         }
         ytPanel.visibility = if (idx == YT_TAB) View.VISIBLE else View.GONE
         if (idx == YT_TAB) {
+            hideResultsPanel()
             ytTab.onShown()
         } else if (old == YT_TAB) {
             ytTab.onHidden()
@@ -1007,6 +1116,8 @@ class MainActivity : AppCompatActivity() {
             else if (tab == 1) "لا توجد فيديوهات قيد المشاهدة" else "لا توجد فيديوهات"
         } else ""
         emptyText.visibility = if (shown.isEmpty()) View.VISIBLE else View.GONE
+        // لوحة نتائج البحث: بطاقات أفقية بحركة 3D فوق القائمة
+        updateResultsPanel(shown, searching)
         updateNavForTab()
     }
 
@@ -2058,6 +2169,7 @@ class MainActivity : AppCompatActivity() {
         setSleepTimer(0)
         stopPlaybackService()
         // مسح نص البحث بعد اختيار الفيديو (عند الرجوع تظهر الخانة فارغة)
+        hideResultsPanel()
         searchBox.setText("")
         searchBox.clearFocus()
         applyFilter()
