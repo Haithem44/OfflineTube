@@ -1562,6 +1562,7 @@ class MainActivity : AppCompatActivity() {
             hud(when {
                 !prefs.cinematic -> "🎬 الوضع السينمائي: إيقاف"
                 currentHdr -> "🎬 السينمائي مُعطّل لفيديو HDR (للحفاظ على ألوانه)"
+                cinematicEffects() == null -> "🎬 غير متاح: أضف مكتبة media3-effect في build.gradle"
                 else -> "🎬 الوضع السينمائي: تشغيل"
             })
             showControls()
@@ -1685,21 +1686,52 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 1.0 = الألوان الأصلية، وكلما زادت القيمة زاد التشبّع */
-    /** تأثيرات الوضع السينمائي: دفء خفيف + تباين + تشبّع + سطوع بسيط (تُطبَّق بمعالجة GPU على السطح) */
-    @androidx.annotation.OptIn(UnstableApi::class)
-    private fun cinematicEffects(): List<androidx.media3.common.Effect> = listOf(
-        androidx.media3.effect.RgbAdjustment.Builder().setRedScale(1.04f).setBlueScale(0.96f).build(),
-        androidx.media3.effect.Contrast(0.15f),
-        androidx.media3.effect.HslAdjustment.Builder().adjustSaturation(12f).build(),
-        androidx.media3.effect.Brightness(0.02f)
-    )
+    /** نتيجة بناء التأثيرات: null = مكتبة media3-effect غير موجودة في المشروع */
+    private var cinematicCache: List<androidx.media3.common.Effect>? = null
+    private var cinematicTried = false
+
+    /**
+     * تأثيرات الوضع السينمائي (دفء خفيف + تباين + تشبّع + سطوع بسيط).
+     * تُبنى بالـ reflection حتى يُبنى التطبيق بنجاح حتى لو لم تُضف مكتبة media3-effect؛
+     * فإن وُجدت المكتبة اشتغل الوضع، وإلا يظهر الزر "غير متاح".
+     */
+    private fun cinematicEffects(): List<androidx.media3.common.Effect>? {
+        if (cinematicTried) return cinematicCache
+        cinematicTried = true
+        cinematicCache = try {
+            val f = Float::class.javaPrimitiveType!!
+            fun cls(n: String) = Class.forName("androidx.media3.effect.$n")
+
+            val rgbB = cls("RgbAdjustment\$Builder").getConstructor().newInstance()
+            rgbB.javaClass.getMethod("setRedScale", f).invoke(rgbB, 1.04f)
+            rgbB.javaClass.getMethod("setBlueScale", f).invoke(rgbB, 0.96f)
+            val rgb = rgbB.javaClass.getMethod("build").invoke(rgbB)
+
+            val contrast = cls("Contrast").getConstructor(f).newInstance(0.15f)
+
+            val hslB = cls("HslAdjustment\$Builder").getConstructor().newInstance()
+            hslB.javaClass.getMethod("adjustSaturation", f).invoke(hslB, 12f)
+            val hsl = hslB.javaClass.getMethod("build").invoke(hslB)
+
+            val brightness = cls("Brightness").getConstructor(f).newInstance(0.02f)
+
+            listOf(rgb, contrast, hsl, brightness).map { it as androidx.media3.common.Effect }
+        } catch (_: Throwable) { null }
+        return cinematicCache
+    }
 
     /** يطبّق/يزيل الوضع السينمائي. يُعطَّل تلقائياً لفيديو HDR حتى لا تُحوَّل ألوانه إلى SDR. */
     @androidx.annotation.OptIn(UnstableApi::class)
     private fun applySaturation() {
-        val on = prefs.cinematic && !currentHdr
-        try { player?.setVideoEffects(if (on) cinematicEffects() else emptyList()) } catch (_: Exception) {}
-        colorBtn.text = if (on) "🎬 سينمائي ✓" else "🎬 سينمائي"
+        val want = prefs.cinematic && !currentHdr
+        val fx = if (want) cinematicEffects() else emptyList()
+        val on = want && fx != null
+        try { player?.setVideoEffects(fx ?: emptyList()) } catch (_: Throwable) {}
+        colorBtn.text = when {
+            want && fx == null -> "🎬 غير متاح"
+            on -> "🎬 سينمائي ✓"
+            else -> "🎬 سينمائي"
+        }
         colorBtn.setTextColor(Color.WHITE)
         colorBtn.background = GradientDrawable().apply {
             setColor(if (on) Color.parseColor("#CCE62117") else Color.parseColor("#44FFFFFF"))
