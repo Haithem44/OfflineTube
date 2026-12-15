@@ -150,6 +150,7 @@ object DownloadCenter {
         metaFile(t).delete()
         partFile(t, "v").delete(); partFile(t, "a").delete()
         File(dir(), "${t.id}_o.mp4").delete()
+        File(dir(), "${t.id}_o.webm").delete()
     }
 
     private fun partToJson(p: FilePart): JSONObject {
@@ -278,7 +279,8 @@ object DownloadCenter {
         val ctx = appCtx ?: return
         val vTmp = partFile(t, "v")
         val aTmp = partFile(t, "a")
-        val oTmp = File(dir(), "${t.id}_o.mp4")
+        // امتداد الملف النهائي المدموج: webm لـ VP9+Opus، وإلا mp4
+        val oTmp = File(dir(), "${t.id}_o.${t.fileName.substringAfterLast('.')}")
         var result = DownloadTask.FAILED
         try {
             var refreshed = false
@@ -316,7 +318,7 @@ object DownloadCenter {
         }
     }
 
-    /** دمج مسار الفيديو مع مسار الصوت في ملف MP4 واحد */
+    /** دمج مسار الفيديو مع مسار الصوت في ملف واحد: WebM (VP9+Opus) أو MP4 (H.264+AAC) حسب امتداد الملف */
     private fun mux(video: File, audio: File, out: File) {
         val vEx = MediaExtractor()
         val aEx = MediaExtractor()
@@ -328,7 +330,11 @@ object DownloadCenter {
             val ai = findTrack(aEx, "audio/")
             if (vi < 0 || ai < 0) throw IOException("تعذّر دمج الصوت والصورة (صيغة غير مدعومة)")
             vEx.selectTrack(vi); aEx.selectTrack(ai)
-            muxer = MediaMuxer(out.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val webm = out.name.endsWith(".webm")
+            muxer = MediaMuxer(
+                out.path,
+                if (webm) MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM else MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
+            )
             val vt = muxer.addTrack(vEx.getTrackFormat(vi))
             val at = muxer.addTrack(aEx.getTrackFormat(ai))
             muxer.start()
@@ -350,7 +356,7 @@ object DownloadCenter {
     }
 
     private fun copyTrack(ex: MediaExtractor, muxer: MediaMuxer, track: Int) {
-        val buf = ByteBuffer.allocate(4 * 1024 * 1024)
+        val buf = ByteBuffer.allocate(8 * 1024 * 1024)
         val info = MediaCodec.BufferInfo()
         while (true) {
             buf.clear()
