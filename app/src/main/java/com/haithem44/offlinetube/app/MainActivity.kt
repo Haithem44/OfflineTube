@@ -43,6 +43,7 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.SurfaceView
+import android.view.TextureView
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.ViewGroup
@@ -74,10 +75,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.effect.Brightness
-import androidx.media3.effect.Contrast
-import androidx.media3.effect.HslAdjustment
-import androidx.media3.effect.RgbAdjustment
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -292,8 +289,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var refreshBar: TextView
     private var refreshing = false
     private var refreshStartedAt = 0L
-    private var touchStartY = 0f
-    private var pulling = false
     private var firstResume = true
     private var skipResumeReload = false
 
@@ -377,6 +372,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var playerRoot: FrameLayout
     private lateinit var aspectLayout: AspectRatioFrameLayout
     private lateinit var surfaceView: SurfaceView
+    /** يُستخدم فقط عند تفعيل الوضع السينمائي لأنه يقبل فلتر الألوان */
+    private lateinit var textureView: TextureView
     private lateinit var controls: LinearLayout
     private lateinit var topBar: LinearLayout
     private lateinit var playerTitle: TextView
@@ -700,17 +697,6 @@ class MainActivity : AppCompatActivity() {
         refreshBar.elevation = dp(8).toFloat()
         refreshBar.visibility = View.GONE
         listFrame.addView(refreshBar, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(10) })
-
-        recycler.setOnTouchListener { _, e ->
-            when (e.action) {
-                MotionEvent.ACTION_DOWN -> { touchStartY = e.y; pulling = false }
-                MotionEvent.ACTION_MOVE -> {
-                    if (!recycler.canScrollVertically(-1) && !refreshing && e.y - touchStartY > dp(120)) pulling = true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { if (pulling) { pulling = false; reloadVideos() } }
-            }
-            false
-        }
 
         main.addView(listFrame, LinearLayout.LayoutParams(-1, 0, 1f))
         main.addView(buildBottomNav(), LinearLayout.LayoutParams(-1, dp(68)))
@@ -1426,6 +1412,10 @@ class MainActivity : AppCompatActivity() {
         // SurfaceView: عرض مباشر بألوان أصفى ودعم أفضل لـ HDR (لا يدعم فلتر الألوان)
         surfaceView = SurfaceView(this)
         aspectLayout.addView(surfaceView, FrameLayout.LayoutParams(-1, -1))
+        textureView = TextureView(this)
+        textureView.setLayerType(View.LAYER_TYPE_HARDWARE, cinematicPaint())
+        textureView.visibility = View.GONE
+        aspectLayout.addView(textureView, FrameLayout.LayoutParams(-1, -1))
         playerRoot.addView(aspectLayout, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
 
         gestureOverlay = View(this)
@@ -1677,21 +1667,37 @@ class MainActivity : AppCompatActivity() {
 
     private var glowAnim: ValueAnimator? = null
 
-    /** تأثيرات الوضع السينمائي: دفء خفيف + تباين + تشبّع + سطوع بسيط (مكتبة media3-effect) */
-    @androidx.annotation.OptIn(UnstableApi::class)
-    private fun cinematicEffects(): List<androidx.media3.common.Effect> = listOf(
-        RgbAdjustment.Builder().setRedScale(1.04f).setBlueScale(0.96f).build(),
-        Contrast(0.18f),
-        HslAdjustment.Builder().adjustSaturation(18f).build(),
-        Brightness(0.02f)
-    )
+    /** ألوان الوضع السينمائي: تشبّع + تباين + دفء خفيف + سطوع بسيط (بدون أي مكتبة إضافية) */
+    private fun cinematicPaint(): Paint {
+        val matrix = ColorMatrix().apply { setSaturation(1.18f) }
+        val c = 1.12f
+        val shift = (1f - c) * 128f + 5f
+        matrix.postConcat(ColorMatrix(floatArrayOf(
+            c * 1.04f, 0f, 0f, 0f, shift,
+            0f, c, 0f, 0f, shift,
+            0f, 0f, c * 0.96f, 0f, shift,
+            0f, 0f, 0f, 1f, 0f
+        )))
+        return Paint().apply { colorFilter = ColorMatrixColorFilter(matrix) }
+    }
 
-    /** يطبّق/يزيل الوضع السينمائي. يُعطَّل تلقائياً لفيديو HDR حتى لا تُحوَّل ألوانه إلى SDR. */
-    @androidx.annotation.OptIn(UnstableApi::class)
+    /** يربط المشغّل بسطح العرض المناسب: العادي للجودة الأصلية وHDR، والآخر للسينمائي */
+    private fun attachVideoOutput() {
+        val cine = prefs.cinematic && !currentHdr
+        textureView.visibility = if (cine) View.VISIBLE else View.GONE
+        surfaceView.visibility = if (cine) View.GONE else View.VISIBLE
+        val p = player ?: return
+        try {
+            if (cine) p.setVideoTextureView(textureView) else p.setVideoSurfaceView(surfaceView)
+            // إعادة رسم الإطار الحالي إن كان الفيديو متوقفًا مؤقتًا
+            if (prepared && !p.isPlaying) p.seekTo(p.currentPosition)
+        } catch (_: Exception) {}
+    }
+
+    /** يطبّق/يزيل الوضع السينمائي. يُعطَّل تلقائياً لفيديو HDR حتى لا تتغير ألوانه. */
     private fun applySaturation() {
-        val on = prefs.cinematic && !currentHdr
-        try { player?.setVideoEffects(if (on) cinematicEffects() else emptyList()) } catch (_: Throwable) {}
-        styleCinemaButton(on)
+        attachVideoOutput()
+        styleCinemaButton(prefs.cinematic && !currentHdr)
     }
 
     /** زر متوهّج بلون ذهبي ينبض عند تفعيل الوضع، ورمادي شفاف عند إيقافه */
@@ -2210,7 +2216,6 @@ class MainActivity : AppCompatActivity() {
             .also { player = it }
 
         prepared = false
-        p.setVideoSurfaceView(surfaceView)
         currentHdr = false
         applySaturation()
         p.removeListener(playerListener)
@@ -2393,7 +2398,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         // السطح يُدمَّر عند إطفاء الشاشة، فنعيد ربطه لتعود الصورة
         if (playerRoot.visibility == View.VISIBLE) {
-            try { player?.setVideoSurfaceView(surfaceView) } catch (_: Exception) {}
+            attachVideoOutput()
         }
         // لا تحديث تلقائي عند العودة للتطبيق ولا عند تغيّر ملفات الجهاز:
         // القائمة تتحدّث فقط بزر التحديث أو بالسحب للأسفل
