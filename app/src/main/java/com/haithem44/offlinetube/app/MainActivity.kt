@@ -12,7 +12,6 @@ import android.content.SharedPreferences
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.database.ContentObserver
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
@@ -75,6 +74,10 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.Brightness
+import androidx.media3.effect.Contrast
+import androidx.media3.effect.HslAdjustment
+import androidx.media3.effect.RgbAdjustment
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -336,18 +339,6 @@ class MainActivity : AppCompatActivity() {
     private var refreshManual = true
     private var shuffleNext = false
     private val shuffleRank = HashMap<Long, Int>()
-
-    private val observerReload = Runnable {
-        if (!refreshing && playerRoot.visibility != View.VISIBLE) loadVideos()
-    }
-
-    // MediaStore يرسل عشرات التنبيهات أثناء الفحص، فنجمعها في تحميل واحد
-    private val mediaObserver = object : ContentObserver(ui) {
-        override fun onChange(selfChange: Boolean) {
-            ui.removeCallbacks(observerReload)
-            ui.postDelayed(observerReload, 1000)
-        }
-    }
 
     // Coil: يستخرج إطار الفيديو كصورة مصغّرة ويخزّنها في الذاكرة
     private val thumbs by lazy { YoutubeThumbnails(applicationContext) }
@@ -689,7 +680,7 @@ class MainActivity : AppCompatActivity() {
         listFrame.addView(listColumn, FrameLayout.LayoutParams(-1, -1))
         listFrame.addView(emptyText, FrameLayout.LayoutParams(-1, -1))
 
-        ytTab = YoutubeTab(this, { folderPath }, { reloadVideos() }, { openPlayer(it) }, { startDownloadFromUrl(it) })
+        ytTab = YoutubeTab(this, { folderPath }, { /* التحديث التلقائي موقوف: التحديث بالزر أو السحب فقط */ }, { openPlayer(it) }, { startDownloadFromUrl(it) })
         ytPanel = ytTab.view
         listFrame.addView(ytPanel, FrameLayout.LayoutParams(-1, -1))
         ytPanel.visibility = if (tab == YT_TAB) View.VISIBLE else View.GONE
@@ -1562,7 +1553,6 @@ class MainActivity : AppCompatActivity() {
             hud(when {
                 !prefs.cinematic -> "🎬 الوضع السينمائي: إيقاف"
                 currentHdr -> "🎬 السينمائي مُعطّل لفيديو HDR (للحفاظ على ألوانه)"
-                cinematicEffects() == null -> "🎬 غير متاح: أضف مكتبة media3-effect في build.gradle"
                 else -> "🎬 الوضع السينمائي: تشغيل"
             })
             showControls()
@@ -1685,59 +1675,62 @@ class MainActivity : AppCompatActivity() {
         setupGestures()
     }
 
-    /** 1.0 = الألوان الأصلية، وكلما زادت القيمة زاد التشبّع */
-    /** نتيجة بناء التأثيرات: null = مكتبة media3-effect غير موجودة في المشروع */
-    private var cinematicCache: List<androidx.media3.common.Effect>? = null
-    private var cinematicTried = false
+    private var glowAnim: ValueAnimator? = null
 
-    /**
-     * تأثيرات الوضع السينمائي (دفء خفيف + تباين + تشبّع + سطوع بسيط).
-     * تُبنى بالـ reflection حتى يُبنى التطبيق بنجاح حتى لو لم تُضف مكتبة media3-effect؛
-     * فإن وُجدت المكتبة اشتغل الوضع، وإلا يظهر الزر "غير متاح".
-     */
-    private fun cinematicEffects(): List<androidx.media3.common.Effect>? {
-        if (cinematicTried) return cinematicCache
-        cinematicTried = true
-        cinematicCache = try {
-            val f = Float::class.javaPrimitiveType!!
-            fun cls(n: String) = Class.forName("androidx.media3.effect.$n")
-
-            val rgbB = cls("RgbAdjustment\$Builder").getConstructor().newInstance()
-            rgbB.javaClass.getMethod("setRedScale", f).invoke(rgbB, 1.04f)
-            rgbB.javaClass.getMethod("setBlueScale", f).invoke(rgbB, 0.96f)
-            val rgb = rgbB.javaClass.getMethod("build").invoke(rgbB)
-
-            val contrast = cls("Contrast").getConstructor(f).newInstance(0.15f)
-
-            val hslB = cls("HslAdjustment\$Builder").getConstructor().newInstance()
-            hslB.javaClass.getMethod("adjustSaturation", f).invoke(hslB, 12f)
-            val hsl = hslB.javaClass.getMethod("build").invoke(hslB)
-
-            val brightness = cls("Brightness").getConstructor(f).newInstance(0.02f)
-
-            listOf(rgb, contrast, hsl, brightness).map { it as androidx.media3.common.Effect }
-        } catch (_: Throwable) { null }
-        return cinematicCache
-    }
+    /** تأثيرات الوضع السينمائي: دفء خفيف + تباين + تشبّع + سطوع بسيط (مكتبة media3-effect) */
+    @androidx.annotation.OptIn(UnstableApi::class)
+    private fun cinematicEffects(): List<androidx.media3.common.Effect> = listOf(
+        RgbAdjustment.Builder().setRedScale(1.04f).setBlueScale(0.96f).build(),
+        Contrast(0.18f),
+        HslAdjustment.Builder().adjustSaturation(18f).build(),
+        Brightness(0.02f)
+    )
 
     /** يطبّق/يزيل الوضع السينمائي. يُعطَّل تلقائياً لفيديو HDR حتى لا تُحوَّل ألوانه إلى SDR. */
     @androidx.annotation.OptIn(UnstableApi::class)
     private fun applySaturation() {
-        val want = prefs.cinematic && !currentHdr
-        val fx = if (want) cinematicEffects() else emptyList()
-        val on = want && fx != null
-        try { player?.setVideoEffects(fx ?: emptyList()) } catch (_: Throwable) {}
-        colorBtn.text = when {
-            want && fx == null -> "🎬 غير متاح"
-            on -> "🎬 سينمائي ✓"
-            else -> "🎬 سينمائي"
+        val on = prefs.cinematic && !currentHdr
+        try { player?.setVideoEffects(if (on) cinematicEffects() else emptyList()) } catch (_: Throwable) {}
+        styleCinemaButton(on)
+    }
+
+    /** زر متوهّج بلون ذهبي ينبض عند تفعيل الوضع، ورمادي شفاف عند إيقافه */
+    private fun styleCinemaButton(on: Boolean) {
+        glowAnim?.cancel()
+        glowAnim = null
+
+        fun pill(color: String) = GradientDrawable().apply {
+            setColor(Color.parseColor(color))
+            cornerRadius = dp(18).toFloat()
         }
-        colorBtn.setTextColor(Color.WHITE)
-        colorBtn.background = GradientDrawable().apply {
-            setColor(if (on) Color.parseColor("#CCE62117") else Color.parseColor("#44FFFFFF"))
-            cornerRadius = dp(12).toFloat()
+
+        colorBtn.text = if (on) "🎬 سينمائي ✓" else "🎬 سينمائي"
+        colorBtn.setTextColor(if (on) Color.BLACK else Color.WHITE)
+
+        // هالة من ثلاث طبقات شفافة حول الزر
+        val halo = arrayOf(
+            pill(if (on) "#33FFC107" else "#00000000"),
+            pill(if (on) "#55FFC107" else "#00000000"),
+            pill(if (on) "#88FFC107" else "#00000000")
+        )
+        val core = pill(if (on) "#FFFFC107" else "#44FFFFFF")
+        val bg = android.graphics.drawable.LayerDrawable(arrayOf(halo[0], halo[1], halo[2], core))
+        for (i in 1..3) bg.setLayerInset(i, dp(2 * i), dp(2 * i), dp(2 * i), dp(2 * i))
+        colorBtn.background = bg
+        colorBtn.setPadding(dp(16), dp(10), dp(16), dp(10))
+
+        if (on) {
+            // بضع نبضات ثم يثبت التوهّج (لا يستهلك البطارية)
+            glowAnim = ValueAnimator.ofInt(255, 60, 255).apply {
+                duration = 900L
+                repeatCount = 3
+                addUpdateListener { a ->
+                    val alpha = a.animatedValue as Int
+                    halo.forEach { it.alpha = alpha }
+                }
+                start()
+            }
         }
-        colorBtn.visibility = View.VISIBLE
     }
 
     private fun setupGestures() {
@@ -2416,14 +2409,13 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         thumbs.stop()
+        glowAnim?.cancel()
         ui.removeCallbacks(searchRunnable)
         if (::suggest.isInitialized) suggest.dismiss()
         ui.removeCallbacks(dlTicker)
         ui.removeCallbacks(ticker)
         sleepRunnable?.let { ui.removeCallbacks(it) }   // [ميزة 3]
         pool.shutdown()
-        ui.removeCallbacks(observerReload)
-        try { contentResolver.unregisterContentObserver(mediaObserver) } catch (_: Exception) {}
         player?.release()
         player = null
         stopPlaybackService()
