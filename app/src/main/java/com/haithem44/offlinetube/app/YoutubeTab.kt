@@ -3,6 +3,7 @@ package com.haithem44.offlinetube
 import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -32,6 +33,26 @@ class YoutubeTab(
     private var fullView: View? = null
     private var fullCallback: WebChromeClient.CustomViewCallback? = null
     private var oldOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+
+    /** غيّر هذه العبارة لتظهر نوعية الفيديوهات التي تحبها عند فتح الصفحة */
+    private val startQuery = "فيديوهات منوعة"
+
+    /** مسجّل الدخول: الصفحة الرئيسية (فيها اقتراحاتك). غير مسجّل: نتائج فيديوهات جاهزة */
+    private fun startUrl(): String {
+        val cookies = CookieManager.getInstance().getCookie("https://m.youtube.com") ?: ""
+        return if (cookies.contains("LOGIN_INFO=")) "https://m.youtube.com/"
+        else "https://m.youtube.com/results?search_query=" + Uri.encode(startQuery)
+    }
+
+    /** الصفحة الرئيسية الفارغة (لغير المسجّلين) تُستبدل بالفيديوهات دون إضافة خطوة لزر الرجوع */
+    private fun skipEmptyHome(v: WebView?, url: String?) {
+        if (v == null || url == null) return
+        val u = Uri.parse(url)
+        if (u.host != "m.youtube.com" && u.host != "www.youtube.com") return
+        if (!u.path.isNullOrEmpty() && u.path != "/") return
+        val target = startUrl()
+        if (target.contains("/results")) v.evaluateJavascript("location.replace('${target.replace("'", "%27")}')", null)
+    }
 
     private fun isWatchUrl(url: String?): Boolean =
         url != null && (url.contains("/watch") || url.contains("youtu.be/") || url.contains("/shorts/"))
@@ -136,6 +157,7 @@ class YoutubeTab(
             override fun doUpdateVisitedHistory(v: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(v, url, isReload)
                 updateFab(url)
+                skipEmptyHome(v, url)
             }
             override fun onPageFinished(v: WebView?, url: String?) {
                 super.onPageFinished(v, url)
@@ -150,7 +172,7 @@ class YoutubeTab(
                 return false
             }
         }
-        w.loadUrl("https://m.youtube.com")
+        w.loadUrl(startUrl())
         view.addView(w, FrameLayout.LayoutParams(-1, -1))
 
         val d = activity.resources.displayMetrics.density
