@@ -1757,7 +1757,7 @@ class MainActivity : AppCompatActivity() {
 
     /** ألوان الوضع السينمائي: تشبّع + تباين + دفء خفيف + سطوع بسيط (بدون أي مكتبة إضافية) */
     private fun cinematicPaint(): Paint {
-        val matrix = ColorMatrix().apply { setSaturation(1.08f) }
+        val matrix = ColorMatrix().apply { setSaturation(1.03f) }
         val c = 1.12f
         val shift = (1f - c) * 128f + 5f
         matrix.postConcat(ColorMatrix(floatArrayOf(
@@ -1856,6 +1856,16 @@ class MainActivity : AppCompatActivity() {
                     val ddx = Math.abs(e2.x - e1.x)
                     val ddy = Math.abs(e2.y - e1.y)
                     gestureMode = if (ddx > ddy) 2 else 1
+                    // Shorts: السحب العمودي في وسط الشاشة ينقل بين الفيديوهات
+                    // (الحافتان تبقيان للسطوع والصوت)
+                    val isShortNow = current?.let { isShort(it) } == true
+                    if (gestureMode == 1 && isShortNow && e1.x > w * 0.15f && e1.x < w * 0.85f) gestureMode = 3
+                }
+
+                if (gestureMode == 3) {
+                    // الفيديو يتحرك مع الإصبع
+                    aspectLayout.translationY = e2.y - e1.y
+                    return true
                 }
 
                 if (gestureMode == 1) {
@@ -1897,10 +1907,39 @@ class MainActivity : AppCompatActivity() {
             }
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> { gestureMode = 0; v.performClick() }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { gestureMode = 0; ui.postDelayed(hideHud, 800) }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (gestureMode == 3) finishShortSwipe(e.action == MotionEvent.ACTION_UP)
+                    gestureMode = 0; ui.postDelayed(hideHud, 800)
+                }
             }
             gestures.onTouchEvent(e)
         }
+    }
+
+    /** عند رفع الإصبع: سحب كافٍ للأعلى = التالي، للأسفل = السابق، وإلا يرجع الفيديو لمكانه */
+    private fun finishShortSwipe(released: Boolean) {
+        val h = gestureOverlay.height.toFloat()
+        val moved = aspectLayout.translationY
+        val step = if (moved < 0f) 1 else -1
+        val c = current
+        val list = playlist()
+        val i = list.indexOfFirst { it.id == c?.id }
+        val canMove = released && i != -1 && i + step in list.indices && Math.abs(moved) > h * 0.12f
+        if (!canMove) {
+            aspectLayout.animate().translationY(0f).setDuration(180).start()
+            return
+        }
+        aspectLayout.animate().translationY(if (step > 0) -h else h).setDuration(160).withEndAction {
+            // إن أُغلق المشغّل أو تغيّر الفيديو أثناء الحركة فلا ننتقل
+            if (playerRoot.visibility == View.VISIBLE && current?.id == c?.id) {
+                playAdjacent(step)
+                // الفيديو الجديد يدخل من الجهة المقابلة
+                aspectLayout.translationY = if (step > 0) h else -h
+                aspectLayout.animate().translationY(0f).setDuration(200).start()
+            } else {
+                aspectLayout.translationY = 0f
+            }
+        }.start()
     }
 
     private fun hud(msg: String) {
@@ -2164,7 +2203,9 @@ class MainActivity : AppCompatActivity() {
     /** القائمة التي يُتنقَّل فيها: القائمة المعروضة حاليًا، وإلا كل الفيديوهات (مثلًا عند الفتح من تبويب YouTube) */
     private fun playlist(): List<VideoItem> {
         val c = current ?: return emptyList()
-        return if (shown.any { it.id == c.id }) shown else all
+        val list = if (shown.any { it.id == c.id }) shown else all
+        // داخل Shorts نتنقل بين الشورتس فقط
+        return if (isShort(c)) list.filter { isShort(it) } else list
     }
 
     /** step = 1 للتالي، -1 للسابق */
