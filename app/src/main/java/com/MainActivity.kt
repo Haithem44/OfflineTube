@@ -488,10 +488,12 @@ class MainActivity : AppCompatActivity() {
             if (isHdr && prefs.cinematic) applySaturation()
             var screenHdr = false
             if (Build.VERSION.SDK_INT >= 26) {
-                @Suppress("DEPRECATION")
-                screenHdr = windowManager.defaultDisplay.isHdr
-                window.colorMode = if (isHdr && screenHdr) ActivityInfo.COLOR_MODE_HDR
-                                   else ActivityInfo.COLOR_MODE_DEFAULT
+                try {
+                    @Suppress("DEPRECATION")
+                    screenHdr = windowManager.defaultDisplay.isHdr
+                    window.colorMode = if (isHdr && screenHdr) ActivityInfo.COLOR_MODE_HDR
+                                       else ActivityInfo.COLOR_MODE_DEFAULT
+                } catch (_: Throwable) {}
             }
             val note = if (isHdr && !screenHdr) " (الشاشة لا تدعم HDR)" else ""
             hud(res + if (isHdr) " • $type$note" else "")
@@ -566,8 +568,9 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
-        DownloadCenter.init(this)
-        try { NewPipe.init(SimpleDownloader()) } catch (_: Exception) {}
+        // Throwable (وليس Exception): أخطاء مثل NoSuchMethodError على أندرويد 10 لا يمسكها Exception
+        try { DownloadCenter.init(this) } catch (_: Throwable) {}
+        try { NewPipe.init(SimpleDownloader()) } catch (_: Throwable) {}
         folderPath = prefs.folderPath
         // لا خلط تلقائي عند الفتح: الخلط فقط عند زر التحديث أو السحب للأسفل
         shuffleNext = false
@@ -716,7 +719,7 @@ class MainActivity : AppCompatActivity() {
         ui.post(dlTicker)
 
         // إشعارات اقتراح الفيديوهات + فتح الفيديو إذا جئنا من إشعار
-        SuggestionWorker.schedule(this)
+        try { SuggestionWorker.schedule(this) } catch (_: Throwable) {}
         if (savedInstanceState == null) handleOpenIntent(intent)
 
         // Room لا يسمح بالاستعلام على الخيط الرئيسي: نحمّل المواضع أولًا ثم نبدأ تحميل الفيديوهات
@@ -724,7 +727,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 listOf("thumbs_hq_v2", "thumbs_hq_v3", "thumbs_hq_v4").forEach { File(cacheDir, it).deleteRecursively() }
             } catch (_: Exception) {}
-            try { store.load() } catch (_: Exception) {}
+            try { store.load() } catch (_: Throwable) {}
             ui.post {
                 if (isFinishing || isDestroyed) return@post
                 applyFilter()
@@ -1472,11 +1475,13 @@ class MainActivity : AppCompatActivity() {
                 } finally {
                     finishRefresh()
                 }
-                thumbs.fetchMissing(all.toList()) {
-                    imageLoader.memoryCache?.clear()
-                    adapter.notifyDataSetChanged()
-                    shortsGrid.notifyDataSetChanged()
-                }
+                try {
+                    thumbs.fetchMissing(all.toList()) {
+                        imageLoader.memoryCache?.clear()
+                        adapter.notifyDataSetChanged()
+                        shortsGrid.notifyDataSetChanged()
+                    }
+                } catch (_: Throwable) {}
                 try { restorePendingPlayer() } catch (_: Exception) {}
             }
         }
@@ -2440,7 +2445,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 val videoId = videoIdMatch.groupValues[1]
                 loadRealComments(videoId)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 ui.post { showCommentsError("تعذّر تحميل التعليقات: ${e.message}") }
             }
         }
@@ -2474,7 +2479,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             ui.post { showCommentsError("تعذّر تحميل التعليقات: ${e.message}") }
         }
     }
@@ -2665,7 +2670,7 @@ class MainActivity : AppCompatActivity() {
                         .setNegativeButton("إلغاء", null)
                         .show()
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 ui.post { Toast.makeText(this, "تعذّر جلب الفيديو: ${e.message}", Toast.LENGTH_LONG).show() }
             }
         }
