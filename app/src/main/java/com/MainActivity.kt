@@ -21,6 +21,8 @@ import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.RenderEffect
+import android.graphics.RuntimeShader
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
@@ -485,7 +487,7 @@ class MainActivity : AppCompatActivity() {
             }
             val isHdr = type.isNotEmpty()
             currentHdr = isHdr
-            if (isHdr && prefs.cinematic) applySaturation()
+            if (isHdr && (prefs.cinematic || prefs.sharp)) applySaturation()
             var screenHdr = false
             if (Build.VERSION.SDK_INT >= 26) {
                 try {
@@ -1643,6 +1645,31 @@ class MainActivity : AppCompatActivity() {
         timeRow.addView(colorBtn, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
         applySaturation()
 
+        // ── زر الحدة (أندرويد 13+ فقط) ──
+        if (Build.VERSION.SDK_INT >= 33) {
+            val sharpBtn = TextView(this)
+            sharpBtn.textSize = 13f
+            sharpBtn.setTextColor(Color.WHITE)
+            sharpBtn.setPadding(dp(16), dp(10), dp(16), dp(10))
+            fun style() {
+                sharpBtn.text = if (prefs.sharp) "حدة ✓" else "حدة"
+                sharpBtn.background = GradientDrawable().apply {
+                    setColor(if (prefs.sharp) red else Color.parseColor("#44FFFFFF"))
+                    cornerRadius = dp(18).toFloat()
+                }
+            }
+            style()
+            sharpBtn.setOnClickListener {
+                buzz(it)
+                prefs.sharp = !prefs.sharp
+                style()
+                applySaturation()
+                hud(if (currentHdr) "الحدة لا تعمل مع HDR" else if (prefs.sharp) "الحدة: تشغيل" else "الحدة: إيقاف")
+                showControls()
+            }
+            timeRow.addView(sharpBtn, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+        }
+
         // صف الأزرار (منفصل عن صف الوقت حتى لا يضيق العرض)
         val btnRow = LinearLayout(this)
         btnRow.orientation = LinearLayout.HORIZONTAL
@@ -1775,13 +1802,36 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** يربط المشغّل بسطح العرض المناسب: العادي للجودة الأصلية وHDR، والآخر للسينمائي */
+    @androidx.annotation.RequiresApi(33)
+    private fun sharpenEffect(): RenderEffect {
+        val shader = RuntimeShader("""
+            uniform shader img;
+            half4 main(float2 p) {
+                half4 c = img.eval(p);
+                half3 n = img.eval(p + float2(1.5, 0.0)).rgb
+                        + img.eval(p - float2(1.5, 0.0)).rgb
+                        + img.eval(p + float2(0.0, 1.5)).rgb
+                        + img.eval(p - float2(0.0, 1.5)).rgb;
+                half3 s = c.rgb + (c.rgb * 4.0 - n) * 0.25;
+                return half4(clamp(s, 0.0, 1.0), c.a);
+            }
+        """)
+        return RenderEffect.createRuntimeShaderEffect(shader, "img")
+    }
+
     private fun attachVideoOutput() {
         val cine = prefs.cinematic && !currentHdr
-        textureView.visibility = if (cine) View.VISIBLE else View.GONE
-        surfaceView.visibility = if (cine) View.GONE else View.VISIBLE
+        val sharp = prefs.sharp && !currentHdr && Build.VERSION.SDK_INT >= 33
+        val useTexture = cine || sharp
+        textureView.setLayerType(View.LAYER_TYPE_HARDWARE, if (cine) cinematicPaint() else null)
+        if (Build.VERSION.SDK_INT >= 33) {
+            textureView.setRenderEffect(if (sharp) sharpenEffect() else null)
+        }
+        textureView.visibility = if (useTexture) View.VISIBLE else View.GONE
+        surfaceView.visibility = if (useTexture) View.GONE else View.VISIBLE
         val p = player ?: return
         try {
-            if (cine) p.setVideoTextureView(textureView) else p.setVideoSurfaceView(surfaceView)
+            if (useTexture) p.setVideoTextureView(textureView) else p.setVideoSurfaceView(surfaceView)
             // إعادة رسم الإطار الحالي إن كان الفيديو متوقفًا مؤقتًا
             if (prepared && !p.isPlaying) p.seekTo(p.currentPosition)
         } catch (_: Exception) {}
@@ -2943,6 +2993,10 @@ class MainActivity : AppCompatActivity() {
         var cinematic: Boolean
             get() = sp.getBoolean("cinematic", true)
             set(v) { sp.edit().putBoolean("cinematic", v).apply() }
+
+        var sharp: Boolean
+            get() = sp.getBoolean("sharp", false)
+            set(v) { sp.edit().putBoolean("sharp", v).apply() }
 
         var lastTab: Int
             get() = sp.getInt("tab", 0)
