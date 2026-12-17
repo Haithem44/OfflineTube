@@ -22,7 +22,7 @@ class PlayerActivity : AppCompatActivity() {
     private var player: ExoPlayer? = null
     private var playerView: PlayerView? = null
     private var videoUri: Uri? = null
-    private var enhance = false
+    private var enhance = true
     private var position = 0L
     private var playWhenReady = true
 
@@ -70,8 +70,8 @@ class PlayerActivity : AppCompatActivity() {
             playerView?.player = p
             if (enhance) {
                 p.setVideoEffects(listOf(
-                    Contrast(0.08f),
-                    HslAdjustment.Builder().adjustSaturation(8f).build()
+                    Contrast(0.12f),
+                    HslAdjustment.Builder().adjustSaturation(12f).build()
                 ))
             }
             p.setMediaItem(MediaItem.fromUri(uri), position)
