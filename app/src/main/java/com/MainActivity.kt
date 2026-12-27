@@ -1244,6 +1244,19 @@ class MainActivity : AppCompatActivity() {
         title.text = "تابع من حيث توقفت"; title.setTextColor(Color.WHITE); title.textSize = 16f; title.typeface = fontBold
         title.setPadding(dp(16), dp(12), dp(16), dp(8))
         continueHeader.addView(title)
+
+        val clear = TextView(this)
+        clear.text = "✕ إزالة التي لم أشاهدها"
+        clear.setTextColor(red); clear.textSize = 13f; clear.typeface = fontBold
+        clear.setPadding(dp(16), dp(4), dp(16), dp(8))
+        clear.setOnClickListener {
+            buzz(it)
+            // أقل من دقيقة = لم تتم مشاهدته فعليًا
+            val list = shown.filter { v -> store.getPosition(v.id) < 60_000L }
+            if (list.isEmpty()) Toast.makeText(this, "لا توجد فيديوهات للإزالة", Toast.LENGTH_SHORT).show()
+            else confirmRemoveFromContinue(list)
+        }
+        continueHeader.addView(clear)
     }
 
     private fun setSpinning(on: Boolean) {
@@ -2946,7 +2959,21 @@ class MainActivity : AppCompatActivity() {
         dlEmpty.visibility = if (tasks.isEmpty()) View.VISIBLE else View.GONE
     }
 
+    /** يزيل من "تابع المشاهدة" فقط دون حذف الملف */
+    private fun confirmRemoveFromContinue(list: List<VideoItem>) {
+        AlertDialog.Builder(this)
+            .setTitle("إزالة من تابع المشاهدة")
+            .setMessage("إزالة ${list.size} فيديو من هذه الخانة؟ لن تُحذف الملفات.")
+            .setPositiveButton("إزالة") { _, _ ->
+                list.forEach { store.save(it.id, 0L, store.isWatched(it.id)) }
+                applyFilter()
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
     private fun showDeleteDialog(v: VideoItem) {
+        if (tab == 1) { confirmRemoveFromContinue(listOf(v)); return }
         AlertDialog.Builder(this)
             .setTitle("حذف الفيديو")
             .setMessage("هل أنت متأكد من حذف \"${v.title}\"؟")
