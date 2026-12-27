@@ -7,13 +7,13 @@ import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
-import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -27,7 +27,12 @@ import coil.request.videoFrameMillis
 import java.util.Locale
 
 /** صف في القائمة: الفيديو + موضع المشاهدة + حالة "تمت المشاهدة" (DiffUtil يحدّث الصف عند تغيّر أي منها). */
-data class VideoRow(val video: VideoItem, val position: Long, val watched: Boolean = false)
+data class VideoRow(
+    val video: VideoItem,
+    val position: Long,
+    val watched: Boolean = false,
+    val removeOnly: Boolean = false   // true في "تابع المشاهدة": إزالة من الخانة فقط
+)
 
 private object VideoRowDiff : DiffUtil.ItemCallback<VideoRow>() {
     override fun areItemsTheSame(a: VideoRow, b: VideoRow) = a.video.id == b.video.id
@@ -58,7 +63,7 @@ class VideoAdapter(
         val title: TextView,
         val duration: TextView,
         val bar: ProgressBar,
-        val delete: ImageButton,
+        val delete: TextView,
         val badge: TextView
     ) : RecyclerView.ViewHolder(card)
 
@@ -143,13 +148,21 @@ class VideoAdapter(
         }
         info.addView(bar, LinearLayout.LayoutParams(-1, s.dp(6)).apply { topMargin = s.dp(6) })
 
-        val delete = ImageButton(ctx).apply {
-            setImageDrawable(IconDrawable(IconDrawable.TRASH, s.gray))
-            background = null
-            isFocusable = false
-            contentDescription = "حذف الفيديو"
+        // زر كبسولي بحواف دائرية وإطار أحمر وتأثير موجة عند الضغط
+        val delete = TextView(ctx).apply {
+            textSize = 12f; typeface = s.bold
+            setTextColor(Color.parseColor("#FF6B6B"))
+            gravity = Gravity.CENTER
+            setPadding(s.dp(14), 0, s.dp(14), 0)
+            val shape = GradientDrawable().apply {
+                setColor(Color.parseColor("#1FFF0000"))
+                setStroke(s.dp(1), Color.parseColor("#66FF4D4D"))
+                cornerRadius = s.dp(18).toFloat()
+            }
+            background = RippleDrawable(ColorStateList.valueOf(Color.parseColor("#55FF4D4D")), shape, null)
+            isClickable = true
         }
-        bottom.addView(delete, LinearLayout.LayoutParams(s.dp(40), s.dp(40)))
+        bottom.addView(delete, LinearLayout.LayoutParams(-2, s.dp(36)).apply { marginStart = s.dp(8) })
 
         val holder = VH(card, thumb, title, duration, bar, delete, badge)
         card.setOnClickListener {
@@ -170,6 +183,8 @@ class VideoAdapter(
         h.title.text = v.title
         h.duration.text = formatDuration(v.duration)
         h.badge.visibility = if (row.watched) View.VISIBLE else View.GONE
+        h.delete.text = if (row.removeOnly) "✕ إزالة" else "حذف"
+        h.delete.contentDescription = if (row.removeOnly) "إزالة من تابع المشاهدة" else "حذف الفيديو"
 
         if (row.position > 0L && v.duration > 0L) {
             h.bar.max = v.duration.toInt()
