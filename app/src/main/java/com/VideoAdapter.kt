@@ -2,10 +2,16 @@ package com.haithem44.offlinetube
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
 import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
@@ -39,6 +45,42 @@ private object VideoRowDiff : DiffUtil.ItemCallback<VideoRow>() {
     override fun areContentsTheSame(a: VideoRow, b: VideoRow) = a == b
 }
 
+/** أيقونة خطية مرسومة بالكود (سلة أو ✕) دون الحاجة لملفات موارد. */
+private class ActionIcon(private val cross: Boolean, density: Float) : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.4f * density
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        color = Color.parseColor("#FF6B6B")
+    }
+
+    override fun draw(canvas: Canvas) {
+        // الرسم على شبكة 24×24 ثم تكبيرها حسب حجم الأيقونة
+        val k = bounds.width() / 24f
+        val path = Path()
+        fun move(x: Float, y: Float) = path.moveTo(bounds.left + x * k, bounds.top + y * k)
+        fun line(x: Float, y: Float) = path.lineTo(bounds.left + x * k, bounds.top + y * k)
+
+        if (cross) {
+            move(6f, 6f); line(18f, 18f)
+            move(18f, 6f); line(6f, 18f)
+        } else {
+            move(3f, 6f); line(21f, 6f)                                   // الغطاء
+            move(9f, 6f); line(9f, 3f); line(15f, 3f); line(15f, 6f)      // المقبض
+            move(5.5f, 6f); line(7f, 21f); line(17f, 21f); line(18.5f, 6f) // الجسم
+            move(10f, 10f); line(10f, 17f)
+            move(14f, 10f); line(14f, 17f)
+        }
+        canvas.drawPath(path, paint)
+    }
+
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+    override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter }
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
+
 class VideoAdapter(
     private val style: Style,
     private val imageLoader: ImageLoader,
@@ -63,7 +105,7 @@ class VideoAdapter(
         val title: TextView,
         val duration: TextView,
         val bar: ProgressBar,
-        val delete: TextView,
+        val delete: ImageView,
         val badge: TextView
     ) : RecyclerView.ViewHolder(card)
 
@@ -148,21 +190,18 @@ class VideoAdapter(
         }
         info.addView(bar, LinearLayout.LayoutParams(-1, s.dp(6)).apply { topMargin = s.dp(6) })
 
-        // زر كبسولي بحواف دائرية وإطار أحمر وتأثير موجة عند الضغط
-        val delete = TextView(ctx).apply {
-            textSize = 12f; typeface = s.bold
-            setTextColor(Color.parseColor("#FF6B6B"))
-            gravity = Gravity.CENTER
-            setPadding(s.dp(14), 0, s.dp(14), 0)
-            val shape = GradientDrawable().apply {
-                setColor(Color.parseColor("#1FFF0000"))
-                setStroke(s.dp(1), Color.parseColor("#66FF4D4D"))
-                cornerRadius = s.dp(18).toFloat()
+        // زر أيقونة صغير: دائرة خفيفة 28dp مع تأثير موجة
+        val delete = ImageView(ctx).apply {
+            setPadding(s.dp(7), s.dp(7), s.dp(7), s.dp(7))
+            val circle = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#262626"))
             }
-            background = RippleDrawable(ColorStateList.valueOf(Color.parseColor("#55FF4D4D")), shape, null)
+            background = RippleDrawable(ColorStateList.valueOf(Color.parseColor("#55FF4D4D")), circle, null)
             isClickable = true
+            isFocusable = true
         }
-        bottom.addView(delete, LinearLayout.LayoutParams(-2, s.dp(36)).apply { marginStart = s.dp(8) })
+        bottom.addView(delete, LinearLayout.LayoutParams(s.dp(28), s.dp(28)).apply { marginStart = s.dp(8) })
 
         val holder = VH(card, thumb, title, duration, bar, delete, badge)
         card.setOnClickListener {
@@ -183,7 +222,7 @@ class VideoAdapter(
         h.title.text = v.title
         h.duration.text = formatDuration(v.duration)
         h.badge.visibility = if (row.watched) View.VISIBLE else View.GONE
-        h.delete.text = if (row.removeOnly) "✕ إزالة" else "حذف"
+        h.delete.setImageDrawable(ActionIcon(row.removeOnly, style.density))
         h.delete.contentDescription = if (row.removeOnly) "إزالة من تابع المشاهدة" else "حذف الفيديو"
 
         if (row.position > 0L && v.duration > 0L) {
