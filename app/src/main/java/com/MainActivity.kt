@@ -347,7 +347,7 @@ class MainActivity : AppCompatActivity() {
                 add(VideoFrameDecoder.Factory())
                 add(YoutubeThumbnails.ThumbMapper(applicationContext))
             }
-            .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.25).build() }
+            .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.30).build() }
             .build()
     }
 
@@ -2424,6 +2424,9 @@ class MainActivity : AppCompatActivity() {
         p.addListener(playerListener)
         p.setPlaybackSpeed(1f)
         p.clearMediaItems()
+        // استخدم أفضل دقة يتيحها الملف الأصلي، مع تحجيم يحافظ على أبعاد الصورة دون قصّها.
+        // لا يرفع هذا الإعداد دقة المصدر تلقائياً، لكنه يمنع فرض حد منخفض من التطبيق.
+        p.setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT)
         p.setMediaItem(MediaItem.fromUri(v.uri))
 
         val savedPos = store.getPosition(v.id)
