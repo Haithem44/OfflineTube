@@ -131,6 +131,8 @@ class VideoAdapter(
 
         val thumb = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
+            // ترشيح الصورة عند تغيير حجمها لتقليل الحواف الخشنة.
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             clipToOutline = true
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: Outline) {
@@ -236,11 +238,13 @@ class VideoAdapter(
         // Coil يلغي الطلب تلقائيًا عند إعادة استخدام الـ ViewHolder، ويخزّن الصور في الذاكرة
         val w = style.screenWidth - style.dp(32)
         h.thumb.load(v.uri, imageLoader) {
+            // استخراج الإطار بدقة أعلى من مساحة العرض ثم تصغيره بسلاسة على الشاشة.
+            // جودة الصورة تظل مرتبطة بدقة الفيديو الأصلي.
             videoFrameMillis(1000)
-            size(w, w * 9 / 16)
+            size(w * 2, (w * 9 / 16) * 2)
             placeholder(ColorDrawable(Color.parseColor("#2A2A2A")))
             error(ColorDrawable(Color.parseColor("#2A2A2A")))
-            crossfade(150)
+            crossfade(180)
         }
     }
 
