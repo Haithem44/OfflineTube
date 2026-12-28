@@ -1223,7 +1223,7 @@ class MainActivity : AppCompatActivity() {
             3 -> shown.addAll(ordered.filter { store.isWatched(it.id) })
         }
         updateContinueHeader()
-        adapter.submitList(shown.map { VideoRow(it, store.getPosition(it.id), store.isWatched(it.id)) })
+        adapter.submitList(shown.map { VideoRow(it, store.getPosition(it.id), store.isWatched(it.id), tab == 1) })
         showShortsAsGrid(tab == SHORTS_TAB)
         emptyText.text = if (shown.isEmpty()) {
             if (folderPath.isEmpty()) "اختر مجلداً أولاً من أيقونة 📁"
@@ -1357,6 +1357,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun afterDeleted(v: VideoItem) {
+        // إذا كان المحذوف هو المعروض نغلق المشغّل أولاً (قبل حذف موضع المشاهدة)
+        if (current?.id == v.id) closePlayer()
         all.removeAll { it.id == v.id }
         store.remove(v.id)
         applyFilter()
@@ -1726,6 +1728,9 @@ class MainActivity : AppCompatActivity() {
         fsBtn.contentDescription = "ملء الشاشة"
         fsBtn.setOnClickListener { buzz(it); setFullscreen(!fullscreen) }
         btnRow.addView(fsBtn, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(4); marginEnd = dp(4) })
+
+        // زر حذف الفيديو الحالي (يختفي مع بقية الأزرار وعند القفل)
+        addPlayerDeleteButton(this, btnRow) { confirmDeleteCurrent() }
 
         bottomBar.addView(timeRow)
         bottomBar.addView(btnRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
@@ -2974,6 +2979,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun showDeleteDialog(v: VideoItem) {
         if (tab == 1) { confirmRemoveFromContinue(listOf(v)); return }
+        AlertDialog.Builder(this)
+            .setTitle("حذف الفيديو")
+            .setMessage("هل أنت متأكد من حذف \"${v.title}\"؟")
+            .setPositiveButton("حذف") { _, _ -> deleteVideo(v) }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    /** تأكيد حذف الفيديو المعروض في المشغّل */
+    private fun confirmDeleteCurrent() {
+        // نثبّت الفيديو الآن حتى لا يُحذف غيره إذا انتقل التشغيل للتالي والنافذة مفتوحة
+        val v = current ?: return
         AlertDialog.Builder(this)
             .setTitle("حذف الفيديو")
             .setMessage("هل أنت متأكد من حذف \"${v.title}\"؟")
