@@ -71,7 +71,7 @@ fun addPlayerDeleteButton(activity: Activity, row: LinearLayout, onDelete: () ->
 
     val button = ImageView(activity).apply {
         setImageDrawable(SoftTrashIcon())
-        setPadding(dp(5), dp(5), dp(5), dp(5))
+        setPadding(dp(8), dp(8), dp(8), dp(8))
         background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(Color.parseColor("#333333"))
@@ -85,8 +85,8 @@ fun addPlayerDeleteButton(activity: Activity, row: LinearLayout, onDelete: () ->
                 .show()
         }
     }
-    row.addView(button, 0, LinearLayout.LayoutParams(dp(28), dp(28)).apply {
-        setMargins(dp(4), 0, dp(4), 0)
+    row.addView(button, 0, LinearLayout.LayoutParams(dp(40), dp(40)).apply {
+        setMargins(dp(6), 0, dp(6), 0)
         gravity = android.view.Gravity.CENTER_VERTICAL
     })
     return button
