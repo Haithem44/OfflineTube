@@ -49,7 +49,7 @@ private object VideoRowDiff : DiffUtil.ItemCallback<VideoRow>() {
 private class ActionIcon(private val cross: Boolean, density: Float) : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.4f * density
+        strokeWidth = 1.9f * density
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
         color = Color.parseColor("#FF6B6B")
@@ -120,12 +120,12 @@ class VideoAdapter(
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(s.dp(8), s.dp(8), s.dp(8), s.dp(8))
+            setPadding(s.dp(6), s.dp(6), s.dp(6), s.dp(6))
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#1A1A1A")); cornerRadius = s.dp(14).toFloat()
             }
             layoutParams = RecyclerView.LayoutParams(-1, -2).apply {
-                setMargins(s.dp(8), s.dp(6), s.dp(8), s.dp(6))
+                setMargins(s.dp(6), s.dp(3), s.dp(6), s.dp(3))
             }
         }
 
@@ -164,7 +164,7 @@ class VideoAdapter(
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        card.addView(bottom, LinearLayout.LayoutParams(-1, -2).apply { topMargin = s.dp(8) })
+        card.addView(bottom, LinearLayout.LayoutParams(-1, -2).apply { topMargin = s.dp(5) })
 
         val info = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -190,9 +190,9 @@ class VideoAdapter(
         }
         info.addView(bar, LinearLayout.LayoutParams(-1, s.dp(6)).apply { topMargin = s.dp(6) })
 
-        // زر أيقونة صغير: دائرة خفيفة 28dp مع تأثير موجة
+        // زر أيقونة واضح: دائرة 40dp مع تأثير موجة
         val delete = ImageView(ctx).apply {
-            setPadding(s.dp(7), s.dp(7), s.dp(7), s.dp(7))
+            setPadding(s.dp(8), s.dp(8), s.dp(8), s.dp(8))
             val circle = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#262626"))
@@ -201,7 +201,7 @@ class VideoAdapter(
             isClickable = true
             isFocusable = true
         }
-        bottom.addView(delete, LinearLayout.LayoutParams(s.dp(28), s.dp(28)).apply { marginStart = s.dp(8) })
+        bottom.addView(delete, LinearLayout.LayoutParams(s.dp(40), s.dp(40)).apply { marginStart = s.dp(6) })
 
         val holder = VH(card, thumb, title, duration, bar, delete, badge)
         card.setOnClickListener {
