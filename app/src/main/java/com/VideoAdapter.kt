@@ -2,16 +2,10 @@ package com.haithem44.offlinetube
 
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorFilter
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.PixelFormat
 import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
@@ -45,47 +39,10 @@ private object VideoRowDiff : DiffUtil.ItemCallback<VideoRow>() {
     override fun areContentsTheSame(a: VideoRow, b: VideoRow) = a == b
 }
 
-/** أيقونة خطية مرسومة بالكود (سلة أو ✕) دون الحاجة لملفات موارد. */
-private class ActionIcon(private val cross: Boolean, density: Float) : Drawable() {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1.9f * density
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-        color = Color.parseColor("#FF6B6B")
-    }
-
-    override fun draw(canvas: Canvas) {
-        // الرسم على شبكة 24×24 ثم تكبيرها حسب حجم الأيقونة
-        val k = bounds.width() / 24f
-        val path = Path()
-        fun move(x: Float, y: Float) = path.moveTo(bounds.left + x * k, bounds.top + y * k)
-        fun line(x: Float, y: Float) = path.lineTo(bounds.left + x * k, bounds.top + y * k)
-
-        if (cross) {
-            move(6f, 6f); line(18f, 18f)
-            move(18f, 6f); line(6f, 18f)
-        } else {
-            move(3f, 6f); line(21f, 6f)                                   // الغطاء
-            move(9f, 6f); line(9f, 3f); line(15f, 3f); line(15f, 6f)      // المقبض
-            move(5.5f, 6f); line(7f, 21f); line(17f, 21f); line(18.5f, 6f) // الجسم
-            move(10f, 10f); line(10f, 17f)
-            move(14f, 10f); line(14f, 17f)
-        }
-        canvas.drawPath(path, paint)
-    }
-
-    override fun setAlpha(alpha: Int) { paint.alpha = alpha }
-    override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter }
-    @Deprecated("Deprecated in Java")
-    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
-}
-
 class VideoAdapter(
     private val style: Style,
     private val imageLoader: ImageLoader,
-    private val onClick: (VideoItem) -> Unit,
-    private val onDelete: (VideoItem) -> Unit
+    private val onClick: (VideoItem) -> Unit
 ) : ListAdapter<VideoRow, VideoAdapter.VH>(VideoRowDiff) {
 
     class Style(
@@ -105,7 +62,6 @@ class VideoAdapter(
         val title: TextView,
         val duration: TextView,
         val bar: ProgressBar,
-        val delete: ImageView,
         val badge: TextView
     ) : RecyclerView.ViewHolder(card)
 
@@ -125,7 +81,7 @@ class VideoAdapter(
                 setColor(Color.parseColor("#1A1A1A")); cornerRadius = s.dp(14).toFloat()
             }
             layoutParams = RecyclerView.LayoutParams(-1, -2).apply {
-                setMargins(s.dp(6), s.dp(3), s.dp(6), s.dp(3))
+                setMargins(s.dp(5), s.dp(5), s.dp(5), s.dp(5))
             }
         }
 
@@ -157,14 +113,14 @@ class VideoAdapter(
                 setMargins(s.dp(8), s.dp(8), s.dp(8), s.dp(8))
             }
         )
-        card.addView(thumbFrame, LinearLayout.LayoutParams(-1, thumbW * 9 / 16))
+        card.addView(thumbFrame, LinearLayout.LayoutParams(-1, thumbW * 10 / 16))
 
         val bottom = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        card.addView(bottom, LinearLayout.LayoutParams(-1, -2).apply { topMargin = s.dp(5) })
+        card.addView(bottom, LinearLayout.LayoutParams(-1, -2).apply { topMargin = s.dp(8) })
 
         val info = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -190,27 +146,11 @@ class VideoAdapter(
         }
         info.addView(bar, LinearLayout.LayoutParams(-1, s.dp(6)).apply { topMargin = s.dp(6) })
 
-        // زر أيقونة واضح: دائرة 40dp مع تأثير موجة
-        val delete = ImageView(ctx).apply {
-            setPadding(s.dp(8), s.dp(8), s.dp(8), s.dp(8))
-            val circle = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#262626"))
-            }
-            background = RippleDrawable(ColorStateList.valueOf(Color.parseColor("#55FF4D4D")), circle, null)
-            isClickable = true
-            isFocusable = true
-        }
-        bottom.addView(delete, LinearLayout.LayoutParams(s.dp(40), s.dp(40)).apply { marginStart = s.dp(6) })
 
-        val holder = VH(card, thumb, title, duration, bar, delete, badge)
+        val holder = VH(card, thumb, title, duration, bar, badge)
         card.setOnClickListener {
             val pos = holder.bindingAdapterPosition
             if (pos != RecyclerView.NO_POSITION) onClick(getItem(pos).video)
-        }
-        delete.setOnClickListener {
-            val pos = holder.bindingAdapterPosition
-            if (pos != RecyclerView.NO_POSITION) onDelete(getItem(pos).video)
         }
         return holder
     }
@@ -222,8 +162,6 @@ class VideoAdapter(
         h.title.text = v.title
         h.duration.text = formatDuration(v.duration)
         h.badge.visibility = if (row.watched) View.VISIBLE else View.GONE
-        h.delete.setImageDrawable(ActionIcon(row.removeOnly, style.density))
-        h.delete.contentDescription = if (row.removeOnly) "إزالة من تابع المشاهدة" else "حذف الفيديو"
 
         if (row.position > 0L && v.duration > 0L) {
             h.bar.max = v.duration.toInt()
@@ -237,7 +175,7 @@ class VideoAdapter(
         val w = style.screenWidth - style.dp(32)
         h.thumb.load(v.uri, imageLoader) {
             videoFrameMillis(1000)
-            size(w, w * 9 / 16)
+            size(w, w * 10 / 16)
             placeholder(ColorDrawable(Color.parseColor("#2A2A2A")))
             error(ColorDrawable(Color.parseColor("#2A2A2A")))
             crossfade(150)
