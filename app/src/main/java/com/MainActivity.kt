@@ -422,6 +422,8 @@ class MainActivity : AppCompatActivity() {
     private val endKinds = intArrayOf(Glyphs.STOP, Glyphs.NEXT, Glyphs.REPEAT1)
     private val endLabels = arrayOf("إيقاف بعد الانتهاء", "تشغيل التالي تلقائياً", "تكرار الفيديو")
     private lateinit var endModeBtn: GlyphButton
+    private lateinit var repeatBtn: GlyphButton
+    private var repeatCurrent = false
 
     // ── [ميزة 3] مؤقت النوم ──
     private lateinit var sleepBtn: GlyphButton
@@ -445,12 +447,16 @@ class MainActivity : AppCompatActivity() {
                     saveProgress(p, it)
                     playerTitle.text = "✓ تمت المشاهدة • ${it.title}"
                     // [ميزة 2] ماذا نفعل عند انتهاء الفيديو
-                    when (endMode) {
-                        1 -> ui.postDelayed({
-                            if (current?.id == it.id && player?.playbackState == Player.STATE_ENDED) playAdjacent(1)
-                        }, 800)
-                        2 -> { p.seekTo(0); p.play() }
-                        else -> {}
+                    if (repeatCurrent) {
+                        p.seekTo(0)
+                        p.play()
+                    } else {
+                        when (endMode) {
+                            1 -> ui.postDelayed({
+                                if (current?.id == it.id && player?.playbackState == Player.STATE_ENDED) playAdjacent(1)
+                            }, 800)
+                            else -> {}
+                        }
                     }
                 }
             }
@@ -630,7 +636,7 @@ class MainActivity : AppCompatActivity() {
             fontBold, fontRegular, red, gray,
             resources.displayMetrics.density, resources.displayMetrics.widthPixels
         )
-        adapter = VideoAdapter(style, imageLoader, { openPlayer(it) }, { showDeleteDialog(it) })
+        adapter = VideoAdapter(style, imageLoader, { openPlayer(it) })
         recycler.adapter = adapter
         setup3dList()
 
@@ -1697,11 +1703,27 @@ class MainActivity : AppCompatActivity() {
         lockBtn.setOnClickListener { buzz(it); lockPlayer() }
         btnRow.addView(lockBtn, btnLp())
 
-        // ── [ميزة 2] زر وضع نهاية الفيديو (إيقاف / التالي / تكرار) ──
+        // زر اختيار ما يحدث بعد نهاية الفيديو (إيقاف / التالي)
         endModeBtn = GlyphButton(this, endKinds[endMode])
-        endModeBtn.contentDescription = "ماذا يحدث عند انتهاء الفيديو"
+        endModeBtn.contentDescription = "إيقاف أو تشغيل الفيديو التالي تلقائياً"
         endModeBtn.setOnClickListener { buzz(it); cycleEndMode() }
         btnRow.addView(endModeBtn, btnLp())
+
+        // زر مستقل وواضح لتكرار الفيديو الحالي
+        repeatBtn = GlyphButton(this, Glyphs.REPEAT1)
+        repeatBtn.compact = true
+        repeatBtn.highlight = repeatCurrent
+        repeatBtn.contentDescription = "تكرار الفيديو الحالي تلقائياً"
+        repeatBtn.setOnClickListener {
+            buzz(it)
+            repeatCurrent = !repeatCurrent
+            repeatBtn.highlight = repeatCurrent
+            hud(if (repeatCurrent) "🔁 تكرار الفيديو: تشغيل" else "تكرار الفيديو: إيقاف")
+            showControls()
+        }
+        btnRow.addView(repeatBtn, LinearLayout.LayoutParams(dp(30), dp(30)).apply {
+            marginStart = dp(3); marginEnd = dp(3)
+        })
 
         // ── [ميزة 3] زر مؤقت النوم ──
         sleepBtn = GlyphButton(this, Glyphs.MOON)
@@ -2072,9 +2094,9 @@ class MainActivity : AppCompatActivity() {
     // ───────────── [ميزة 2] وضع نهاية الفيديو ─────────────
 
     private fun cycleEndMode() {
-        endMode = (endMode + 1) % 3
+        endMode = if (endMode == 1) 0 else 1
         endModeBtn.kind = endKinds[endMode]
-        hud(endIcons[endMode] + " " + endLabels[endMode])
+        hud(if (endMode == 1) "⏭ تشغيل التالي تلقائياً" else "⏹ إيقاف بعد الانتهاء")
         showControls()
     }
 
@@ -2220,8 +2242,14 @@ class MainActivity : AppCompatActivity() {
             set(v) { field = v; requestLayout(); invalidate() }
         var highlight: Boolean = false
             set(v) { field = v; invalidate() }
+        // نمط مدمج للأزرار الصغيرة؛ يُستخدم لزر تكرار الفيديو.
+        var compact: Boolean = false
+            set(v) { field = v; requestLayout(); invalidate() }
         private val d = resources.displayMetrics.density
         private val bgP = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val borderP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = 1.3f * d
+        }
         private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE; textSize = 12f * d; typeface = Typeface.DEFAULT_BOLD
         }
@@ -2230,14 +2258,23 @@ class MainActivity : AppCompatActivity() {
         private fun textW(): Float = if (label.isEmpty()) 0f else tp.measureText(label) + 4f * d
 
         override fun onMeasure(wSpec: Int, hSpec: Int) {
-            val wanted = (22f * d + textW() + 18f * d).toInt()
-            setMeasuredDimension(resolveSize(wanted, wSpec), resolveSize((36f * d).toInt(), hSpec))
+            val wanted = if (compact) (30f * d).toInt() else (22f * d + textW() + 18f * d).toInt()
+            val wantedHeight = if (compact) (30f * d).toInt() else (36f * d).toInt()
+            setMeasuredDimension(resolveSize(wanted, wSpec), resolveSize(wantedHeight, hSpec))
         }
 
         override fun onDraw(c: Canvas) {
-            bgP.color = if (highlight) Color.parseColor("#CCE62117") else Color.parseColor("#55FFFFFF")
-            c.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), 12f * d, 12f * d, bgP)
-            val icon = 22f * d
+            if (compact) {
+                bgP.color = if (highlight) Color.parseColor("#FF00BFA6") else Color.parseColor("#663B82F6")
+                borderP.color = if (highlight) Color.parseColor("#FF8BFFE8") else Color.parseColor("#8893C5FD")
+                val r = 10f * d
+                c.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), r, r, bgP)
+                c.drawRoundRect(0.7f * d, 0.7f * d, width - 0.7f * d, height - 0.7f * d, r, r, borderP)
+            } else {
+                bgP.color = if (highlight) Color.parseColor("#CCE62117") else Color.parseColor("#55FFFFFF")
+                c.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), 12f * d, 12f * d, bgP)
+            }
+            val icon = (if (compact) 18f else 22f) * d
             val x = (width - (icon + textW())) / 2f
             Glyphs.draw(c, kind, Color.WHITE, x, (height - icon) / 2f, icon)
             if (label.isNotEmpty()) {
