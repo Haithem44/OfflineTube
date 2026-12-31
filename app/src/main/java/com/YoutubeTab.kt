@@ -178,7 +178,7 @@ class YoutubeTab(
         val d = activity.resources.displayMetrics.density
         val b = ImageButton(activity)
         b.setImageDrawable(IconDrawable(IconDrawable.DOWNLOAD, Color.WHITE))
-        b.background = GradientDrawable().apply { setColor(Color.parseColor("#FF0000")); shape = GradientDrawable.OVAL }
+        b.background = GradientDrawable().apply { setColor(Color.parseColor("#C000FF")); shape = GradientDrawable.OVAL }
         b.elevation = 8 * d
         val pad = (15 * d).toInt()
         b.setPadding(pad, pad, pad, pad)
