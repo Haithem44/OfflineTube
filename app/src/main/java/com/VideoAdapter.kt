@@ -58,6 +58,7 @@ class VideoAdapter(
 
     class VH(
         val card: LinearLayout,
+        val thumbFrame: FrameLayout,
         val thumb: ImageView,
         val title: TextView,
         val duration: TextView,
@@ -78,9 +79,7 @@ class VideoAdapter(
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(s.dp(7), s.dp(7), s.dp(7), s.dp(8))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#191722"))
-                cornerRadius = s.dp(18).toFloat()
-                setStroke(s.dp(1), Color.parseColor("#39304F"))
+                setColor(Color.parseColor("#191722")); cornerRadius = s.dp(18).toFloat()
             }
             layoutParams = RecyclerView.LayoutParams(-1, -2).apply {
                 setMargins(s.dp(7), s.dp(6), s.dp(7), s.dp(7))
@@ -96,10 +95,13 @@ class VideoAdapter(
                 }
             }
         }
-        // بطاقتان في كل صف: احسب أبعاد الصورة وفق عرض نصف الشاشة مع الحفاظ على 16:9.
-        val thumbW = ((s.screenWidth - s.dp(56)) / 2).coerceAtLeast(s.dp(120))
-        val thumbFrame = FrameLayout(ctx)
+        // إطار الصورة فقط: ألوان متناوبة وثابتة لكل فيديو، دون تغيير بقية البطاقة.
+        val thumbFrame = FrameLayout(ctx).apply {
+            setPadding(s.dp(3), s.dp(3), s.dp(3), s.dp(3))
+        }
         thumbFrame.addView(thumb, FrameLayout.LayoutParams(-1, -1))
+        // القائمة عمودان؛ نحسب أبعاد الصورة من عرض العمود لا من عرض الشاشة بالكامل.
+        val thumbW = (s.screenWidth / 2 - s.dp(32)).coerceAtLeast(s.dp(120))
 
         val badge = TextView(ctx).apply {
             text = "✓ تمت المشاهدة"
@@ -123,7 +125,7 @@ class VideoAdapter(
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        card.addView(bottom, LinearLayout.LayoutParams(-1, -2).apply { topMargin = s.dp(10) })
+        card.addView(bottom, LinearLayout.LayoutParams(-1, -2).apply { topMargin = s.dp(6) })
 
         val info = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -132,7 +134,7 @@ class VideoAdapter(
         bottom.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
 
         val title = TextView(ctx).apply {
-            setTextColor(Color.WHITE); textSize = 14f; typeface = s.bold
+            setTextColor(Color.WHITE); textSize = 13.5f; typeface = s.bold
             maxLines = 2; ellipsize = TextUtils.TruncateAt.END
         }
         info.addView(title)
@@ -150,7 +152,7 @@ class VideoAdapter(
         info.addView(bar, LinearLayout.LayoutParams(-1, s.dp(6)).apply { topMargin = s.dp(6) })
 
 
-        val holder = VH(card, thumb, title, duration, bar, badge)
+        val holder = VH(card, thumbFrame, thumb, title, duration, bar, badge)
         card.setOnClickListener {
             val pos = holder.bindingAdapterPosition
             if (pos != RecyclerView.NO_POSITION) onClick(getItem(pos).video)
@@ -164,6 +166,21 @@ class VideoAdapter(
 
         h.title.text = v.title
         h.duration.text = formatDuration(v.duration)
+
+        // لون الإطار مرتبط بمعرّف الفيديو حتى لا يتغير عند إعادة ترتيب القائمة.
+        val frameColors = intArrayOf(
+            Color.parseColor("#A855F7"), // بنفسجي
+            Color.parseColor("#EF4444"), // أحمر
+            Color.parseColor("#F5C542"), // ذهبي
+            Color.parseColor("#22D3EE"), // سماوي
+            Color.parseColor("#22C55E"), // أخضر
+            Color.parseColor("#EC4899")  // وردي
+        )
+        val colorIndex = ((v.id xor (v.id ushr 32)).toInt() and Int.MAX_VALUE) % frameColors.size
+        h.thumbFrame.background = GradientDrawable().apply {
+            setColor(frameColors[colorIndex])
+            cornerRadius = style.dp(15).toFloat()
+        }
         h.badge.visibility = if (row.watched) View.VISIBLE else View.GONE
 
         if (row.position > 0L && v.duration > 0L) {
@@ -175,7 +192,7 @@ class VideoAdapter(
         }
 
         // Coil يلغي الطلب تلقائيًا عند إعادة استخدام الـ ViewHolder، ويخزّن الصور في الذاكرة
-        val w = ((style.screenWidth - style.dp(56)) / 2).coerceAtLeast(style.dp(120))
+        val w = (style.screenWidth / 2 - style.dp(32)).coerceAtLeast(style.dp(120))
         h.thumb.load(v.uri, imageLoader) {
             videoFrameMillis(1000)
             size(w, w * 9 / 16)
