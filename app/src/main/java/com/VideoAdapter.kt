@@ -76,12 +76,12 @@ class VideoAdapter(
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(s.dp(5), s.dp(5), s.dp(5), s.dp(6))
+            setPadding(s.dp(7), s.dp(7), s.dp(7), s.dp(8))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1A1A1A")); cornerRadius = s.dp(14).toFloat()
+                setColor(Color.parseColor("#191722")); cornerRadius = s.dp(18).toFloat()
             }
             layoutParams = RecyclerView.LayoutParams(-1, -2).apply {
-                setMargins(s.dp(3), s.dp(3), s.dp(3), s.dp(4))
+                setMargins(s.dp(7), s.dp(6), s.dp(7), s.dp(7))
             }
         }
 
@@ -90,7 +90,7 @@ class VideoAdapter(
             clipToOutline = true
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: Outline) {
-                    outline.setRoundRect(0, 0, view.width, view.height, s.dp(10).toFloat())
+                    outline.setRoundRect(0, 0, view.width, view.height, s.dp(14).toFloat())
                 }
             }
         }
@@ -113,14 +113,14 @@ class VideoAdapter(
                 setMargins(s.dp(8), s.dp(8), s.dp(8), s.dp(8))
             }
         )
-        card.addView(thumbFrame, LinearLayout.LayoutParams(-1, thumbW * 10 / 16))
+        card.addView(thumbFrame, LinearLayout.LayoutParams(-1, thumbW * 9 / 16))
 
         val bottom = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        card.addView(bottom, LinearLayout.LayoutParams(-1, -2).apply { topMargin = s.dp(8) })
+        card.addView(bottom, LinearLayout.LayoutParams(-1, -2).apply { topMargin = s.dp(10) })
 
         val info = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -129,7 +129,7 @@ class VideoAdapter(
         bottom.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
 
         val title = TextView(ctx).apply {
-            setTextColor(Color.WHITE); textSize = 15f; typeface = s.bold
+            setTextColor(Color.WHITE); textSize = 15.5f; typeface = s.bold
             maxLines = 2; ellipsize = TextUtils.TruncateAt.END
         }
         info.addView(title)
@@ -175,9 +175,9 @@ class VideoAdapter(
         val w = style.screenWidth - style.dp(24)
         h.thumb.load(v.uri, imageLoader) {
             videoFrameMillis(1000)
-            size(w, w * 10 / 16)
-            placeholder(ColorDrawable(Color.parseColor("#2A2A2A")))
-            error(ColorDrawable(Color.parseColor("#2A2A2A")))
+            size(w, w * 9 / 16)
+            placeholder(ColorDrawable(Color.parseColor("#252331")))
+            error(ColorDrawable(Color.parseColor("#252331")))
             crossfade(150)
         }
     }
