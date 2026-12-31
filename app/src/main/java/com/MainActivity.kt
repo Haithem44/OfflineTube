@@ -114,10 +114,10 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var prefs: Prefs
     private val store by lazy { PositionStore(this) }
-    private val bg = Color.parseColor("#0F0F0F")
-    private val red = Color.parseColor("#FF0000")
-    private val gray = Color.parseColor("#AAAAAA")
-    private val navActive = Color.parseColor("#FF4D4D")
+    private val bg = Color.parseColor("#0B0A12")
+    private val red = Color.parseColor("#FF315D")
+    private val gray = Color.parseColor("#AAA7B8")
+    private val navActive = Color.parseColor("#FF5B83")
     private val navInactive = Color.parseColor("#E0E0E0")
 
     private val all = ArrayList<VideoItem>()
@@ -658,10 +658,10 @@ class MainActivity : AppCompatActivity() {
 
         val listColumn = LinearLayout(this)
         listColumn.orientation = LinearLayout.VERTICAL
-        listColumn.addView(slider, LinearLayout.LayoutParams(-1, dp(170)).apply {
+        listColumn.addView(slider, LinearLayout.LayoutParams(-1, dp(205)).apply {
             setMargins(dp(8), dp(8), dp(8), dp(4))
         })
-        listColumn.addView(shortsSlider, LinearLayout.LayoutParams(-1, dp(170)).apply {
+        listColumn.addView(shortsSlider, LinearLayout.LayoutParams(-1, dp(205)).apply {
             setMargins(dp(8), dp(8), dp(8), dp(4))
         })
         // الأقسام أسفل السلايدر مباشرة لتكون الصور المميزة أول ما يراه المستخدم
@@ -3084,4 +3084,3 @@ class MainActivity : AppCompatActivity() {
             get() = sp.getInt("tab", 0)
             set(v) { sp.edit().putInt("tab", v).apply() }
     }
-}
