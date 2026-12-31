@@ -74,20 +74,20 @@ class ImageSlider(
             val shade = View(c).apply {
                 background = GradientDrawable(
                     GradientDrawable.Orientation.BOTTOM_TOP,
-                    intArrayOf(Color.parseColor("#CC000000"), Color.TRANSPARENT)
+                    intArrayOf(Color.parseColor("#E6100D1A"), Color.parseColor("#22100D1A"), Color.TRANSPARENT)
                 )
             }
-            root.addView(shade, FrameLayout.LayoutParams(-1, dp(80), Gravity.BOTTOM))
+            root.addView(shade, FrameLayout.LayoutParams(-1, dp(112), Gravity.BOTTOM))
 
             val title = TextView(c).apply {
-                setTextColor(Color.WHITE); textSize = 14f; typeface = Typeface.DEFAULT_BOLD
-                maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                setTextColor(Color.WHITE); textSize = 15.5f; typeface = Typeface.DEFAULT_BOLD
+                maxLines = 2; ellipsize = TextUtils.TruncateAt.END
                 tag = "title"
             }
             root.addView(
                 title,
                 FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
-                    setMargins(dp(12), 0, dp(12), dp(24))
+                    setMargins(dp(16), 0, dp(16), dp(30))
                 }
             )
 
@@ -121,11 +121,18 @@ class ImageSlider(
         clipToOutline = true
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(v: View, o: Outline) {
-                o.setRoundRect(0, 0, v.width, v.height, dp(14).toFloat())
+                o.setRoundRect(0, 0, v.width, v.height, dp(20).toFloat())
             }
         }
 
         pager.adapter = sliderAdapter
+        pager.offscreenPageLimit = 2
+        pager.setPageTransformer { page, position ->
+            val distance = kotlin.math.abs(position).coerceAtMost(1f)
+            page.scaleY = 1f - distance * 0.045f
+            page.scaleX = 1f - distance * 0.025f
+            page.alpha = 1f - distance * 0.12f
+        }
         addView(pager, LayoutParams(-1, -1))
 
         dots.orientation = LinearLayout.HORIZONTAL
@@ -148,7 +155,7 @@ class ImageSlider(
 
         dots.removeAllViews()
         for (i in items.indices) {
-            dots.addView(View(context), LinearLayout.LayoutParams(dp(7), dp(7)).apply {
+            dots.addView(View(context), LinearLayout.LayoutParams(if (i == pager.currentItem) dp(18) else dp(7), dp(7)).apply {
                 marginStart = dp(3); marginEnd = dp(3)
             })
         }
@@ -160,9 +167,14 @@ class ImageSlider(
 
     private fun paintDots(sel: Int) {
         for (i in 0 until dots.childCount) {
-            dots.getChildAt(i).background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(if (i == sel) Color.parseColor("#FF0000") else Color.parseColor("#88FFFFFF"))
+            val dot = dots.getChildAt(i)
+            dot.layoutParams = (dot.layoutParams as LinearLayout.LayoutParams).apply {
+                width = if (i == sel) dp(18) else dp(7)
+            }
+            dot.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(8).toFloat()
+                setColor(if (i == sel) Color.parseColor("#FFFF4778") else Color.parseColor("#77FFFFFF"))
             }
         }
     }
