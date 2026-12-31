@@ -78,7 +78,9 @@ class VideoAdapter(
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(s.dp(7), s.dp(7), s.dp(7), s.dp(8))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#191722")); cornerRadius = s.dp(18).toFloat()
+                setColor(Color.parseColor("#191722"))
+                cornerRadius = s.dp(18).toFloat()
+                setStroke(s.dp(1), Color.parseColor("#39304F"))
             }
             layoutParams = RecyclerView.LayoutParams(-1, -2).apply {
                 setMargins(s.dp(7), s.dp(6), s.dp(7), s.dp(7))
@@ -94,7 +96,8 @@ class VideoAdapter(
                 }
             }
         }
-        val thumbW = s.screenWidth - s.dp(24)
+        // بطاقتان في كل صف: احسب أبعاد الصورة وفق عرض نصف الشاشة مع الحفاظ على 16:9.
+        val thumbW = ((s.screenWidth - s.dp(56)) / 2).coerceAtLeast(s.dp(120))
         val thumbFrame = FrameLayout(ctx)
         thumbFrame.addView(thumb, FrameLayout.LayoutParams(-1, -1))
 
@@ -129,7 +132,7 @@ class VideoAdapter(
         bottom.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
 
         val title = TextView(ctx).apply {
-            setTextColor(Color.WHITE); textSize = 15.5f; typeface = s.bold
+            setTextColor(Color.WHITE); textSize = 14f; typeface = s.bold
             maxLines = 2; ellipsize = TextUtils.TruncateAt.END
         }
         info.addView(title)
@@ -172,7 +175,7 @@ class VideoAdapter(
         }
 
         // Coil يلغي الطلب تلقائيًا عند إعادة استخدام الـ ViewHolder، ويخزّن الصور في الذاكرة
-        val w = style.screenWidth - style.dp(24)
+        val w = ((style.screenWidth - style.dp(56)) / 2).coerceAtLeast(style.dp(120))
         h.thumb.load(v.uri, imageLoader) {
             videoFrameMillis(1000)
             size(w, w * 9 / 16)
