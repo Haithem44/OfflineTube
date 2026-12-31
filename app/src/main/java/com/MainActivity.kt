@@ -626,7 +626,9 @@ class MainActivity : AppCompatActivity() {
 
         // ── القائمة: RecyclerView + ViewHolder + DiffUtil ──
         recycler = RecyclerView(this).apply {
-            layoutManager = LinearLayoutManager(this@MainActivity)
+            // الواجهة الرئيسية تعرض الفيديوهات في بطاقتين كبيرتين بكل صف.
+            layoutManager = GridLayoutManager(this@MainActivity, 2)
+            setPadding(dp(4), 0, dp(4), 0)
             setBackgroundColor(bg)
             clipToPadding = false
             (itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
@@ -843,12 +845,15 @@ class MainActivity : AppCompatActivity() {
             if (recycler.adapter !== shortsGrid) {
                 recycler.layoutManager = GridLayoutManager(this, 2)
                 recycler.adapter = shortsGrid
-                recycler.setPadding(dp(4), 0, dp(4), 0)
             }
-        } else if (recycler.adapter !== adapter) {
-            recycler.layoutManager = LinearLayoutManager(this)
-            recycler.adapter = adapter
-            recycler.setPadding(0, 0, 0, 0)
+            recycler.setPadding(dp(4), 0, dp(4), 0)
+        } else {
+            if (recycler.adapter !== adapter) recycler.adapter = adapter
+            // تبويبات الفيديو العادية والمفضلة والمتابعة تستخدم الشبكة ذات العمودين أيضًا.
+            if (recycler.layoutManager !is GridLayoutManager) {
+                recycler.layoutManager = GridLayoutManager(this, 2)
+            }
+            recycler.setPadding(dp(4), 0, dp(4), 0)
         }
     }
 
@@ -3083,5 +3088,5 @@ class MainActivity : AppCompatActivity() {
         var lastTab: Int
             get() = sp.getInt("tab", 0)
             set(v) { sp.edit().putInt("tab", v).apply() }
-       }
+    }
 }
