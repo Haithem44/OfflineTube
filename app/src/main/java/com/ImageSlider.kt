@@ -174,7 +174,7 @@ class ImageSlider(
             dot.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(8).toFloat()
-                setColor(if (i == sel) Color.parseColor("#FFFF4778") else Color.parseColor("#77FFFFFF"))
+                setColor(if (i == sel) Color.parseColor("#E040FB") else Color.parseColor("#77FFFFFF"))
             }
         }
     }
