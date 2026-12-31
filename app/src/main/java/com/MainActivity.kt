@@ -623,7 +623,6 @@ class MainActivity : AppCompatActivity() {
         main.layoutDirection = View.LAYOUT_DIRECTION_RTL
 
         main.addView(buildTopBlock())
-        main.addView(buildTabs(), LinearLayout.LayoutParams(-1, -2))
 
         // ── القائمة: RecyclerView + ViewHolder + DiffUtil ──
         recycler = RecyclerView(this).apply {
@@ -665,6 +664,8 @@ class MainActivity : AppCompatActivity() {
         listColumn.addView(shortsSlider, LinearLayout.LayoutParams(-1, dp(170)).apply {
             setMargins(dp(8), dp(8), dp(8), dp(4))
         })
+        // الأقسام أسفل السلايدر مباشرة لتكون الصور المميزة أول ما يراه المستخدم
+        listColumn.addView(buildTabs(), LinearLayout.LayoutParams(-1, -2))
         shortsSlider.visibility = View.GONE
         // 3D: السلايدرات ترتفع عن الصفحة بظل وزوايا مدوّرة
         listColumn.clipChildren = false
@@ -1123,7 +1124,7 @@ class MainActivity : AppCompatActivity() {
             val col = LinearLayout(this)
             col.orientation = LinearLayout.VERTICAL
             col.gravity = Gravity.CENTER
-            col.setPadding(0, dp(8), 0, dp(6))
+            col.setPadding(0, dp(6), 0, dp(5))
 
             val isRefresh = i == 5
             val icon = IconDrawable(item.second, if (isRefresh) Color.WHITE else if (i == 0) navActive else navInactive)
@@ -1136,11 +1137,11 @@ class MainActivity : AppCompatActivity() {
                 col.addView(iv, LinearLayout.LayoutParams(dp(32), dp(32)))
                 refreshViews.add(iv)
             } else {
-                col.addView(iv, LinearLayout.LayoutParams(dp(24), dp(24)))
+                col.addView(iv, LinearLayout.LayoutParams(dp(29), dp(29)))
             }
 
             val tv = TextView(this)
-            tv.text = item.first; tv.textSize = 11f
+            tv.text = item.first; tv.textSize = 11.5f
             tv.setTextColor(if (i == 0) navActive else navInactive)
             col.addView(tv)
 
