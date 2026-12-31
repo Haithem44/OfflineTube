@@ -76,12 +76,12 @@ class VideoAdapter(
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(s.dp(6), s.dp(6), s.dp(6), s.dp(6))
+            setPadding(s.dp(5), s.dp(5), s.dp(5), s.dp(6))
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#1A1A1A")); cornerRadius = s.dp(14).toFloat()
             }
             layoutParams = RecyclerView.LayoutParams(-1, -2).apply {
-                setMargins(s.dp(5), s.dp(5), s.dp(5), s.dp(5))
+                setMargins(s.dp(3), s.dp(3), s.dp(3), s.dp(4))
             }
         }
 
@@ -94,7 +94,7 @@ class VideoAdapter(
                 }
             }
         }
-        val thumbW = s.screenWidth - s.dp(32)
+        val thumbW = s.screenWidth - s.dp(24)
         val thumbFrame = FrameLayout(ctx)
         thumbFrame.addView(thumb, FrameLayout.LayoutParams(-1, -1))
 
@@ -172,7 +172,7 @@ class VideoAdapter(
         }
 
         // Coil يلغي الطلب تلقائيًا عند إعادة استخدام الـ ViewHolder، ويخزّن الصور في الذاكرة
-        val w = style.screenWidth - style.dp(32)
+        val w = style.screenWidth - style.dp(24)
         h.thumb.load(v.uri, imageLoader) {
             videoFrameMillis(1000)
             size(w, w * 10 / 16)
