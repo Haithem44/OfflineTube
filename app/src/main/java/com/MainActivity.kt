@@ -112,12 +112,25 @@ class MainActivity : AppCompatActivity() {
         try { getString(R.string.app_name) } catch (_: Exception) { "TUBE TV PRO" }
     }
 
+    private fun setBrandTitle(view: TextView) {
+        val name = appName
+        val styled = android.text.SpannableString(name)
+        val start = name.lastIndexOf("PRO")
+        if (start >= 0) {
+            styled.setSpan(
+                android.text.style.ForegroundColorSpan(Color.parseColor("#E040FB")),
+                start, start + 3, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
+        view.text = styled
+    }
+
     private lateinit var prefs: Prefs
     private val store by lazy { PositionStore(this) }
     private val bg = Color.parseColor("#0B0A12")
-    private val red = Color.parseColor("#FF315D")
+    private val red = Color.parseColor("#C000FF")
     private val gray = Color.parseColor("#AAA7B8")
-    private val navActive = Color.parseColor("#FF5B83")
+    private val navActive = Color.parseColor("#E040FB")
     private val navInactive = Color.parseColor("#E0E0E0")
 
     private val all = ArrayList<VideoItem>()
@@ -792,7 +805,7 @@ class MainActivity : AppCompatActivity() {
         splash.addView(sIcon, LinearLayout.LayoutParams(-2, -2))
 
         val sName = TextView(this)
-        sName.text = appName; sName.setTextColor(Color.WHITE); sName.textSize = 28f; sName.typeface = Typeface.DEFAULT_BOLD; sName.gravity = Gravity.CENTER
+        setBrandTitle(sName); sName.setTextColor(Color.WHITE); sName.textSize = 28f; sName.typeface = Typeface.DEFAULT_BOLD; sName.gravity = Gravity.CENTER
         splash.addView(sName, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(14) })
 
         rootFrame.addView(splash, FrameLayout.LayoutParams(-1, -1))
@@ -981,7 +994,7 @@ class MainActivity : AppCompatActivity() {
         logo.addView(iconBox, ibLp)
 
         val title = TextView(this)
-        title.text = appName; title.setTextColor(Color.WHITE); title.textSize = 19f; title.typeface = fontBold
+        setBrandTitle(title); title.setTextColor(Color.WHITE); title.textSize = 19f; title.typeface = fontBold
         title.setPadding(dp(10), 0, 0, 0)
         logo.addView(title)
 
@@ -1025,7 +1038,7 @@ class MainActivity : AppCompatActivity() {
         searchBox.textSize = 15f; searchBox.isSingleLine = true
         searchBox.background = GradientDrawable().apply {
             setColor(Color.parseColor("#1F1F1F")); cornerRadius = dp(22).toFloat()
-            setStroke(dp(1), Color.parseColor("#333333"))
+            setStroke(dp(1), Color.parseColor("#7130A0"))
         }
         searchBox.setPadding(dp(18), dp(10), dp(18), dp(10))
         searchBox.setText(query)
