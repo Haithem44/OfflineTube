@@ -2,6 +2,12 @@ package com.haithem44.offlinetube
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Shader
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Typeface
@@ -69,9 +75,44 @@ class VideoAdapter(
 
     init { setHasStableIds(true) }
 
+    // خلفية مزخرفة: مربع صغير يُرسم مرة واحدة ثم يتكرر خلف الفيديوهات.
+    private fun patternBackground(view: View): BitmapDrawable {
+        val size = style.dp(72)
+        val tile = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(tile)
+        canvas.drawColor(Color.parseColor("#0C0A14"))
+
+        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.style = Paint.Style.STROKE
+            strokeWidth = this@VideoAdapter.style.density * 1.2f
+            color = Color.parseColor("#55A855F7")
+        }
+        val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#55EC4899") }
+
+        val c = size / 2f
+        // معيّنان متداخلان في الوسط
+        for (r in floatArrayOf(c, c * 0.55f)) {
+            val diamond = Path().apply {
+                moveTo(c, c - r); lineTo(c + r, c); lineTo(c, c + r); lineTo(c - r, c); close()
+            }
+            canvas.drawPath(diamond, line)
+        }
+        // نقطة في الوسط وأخرى في كل زاوية
+        val radius = style.density * 2.5f
+        canvas.drawCircle(c, c, radius, dot)
+        for (x in intArrayOf(0, size)) for (y in intArrayOf(0, size)) {
+            canvas.drawCircle(x.toFloat(), y.toFloat(), radius * 2, dot)
+        }
+
+        return BitmapDrawable(view.resources, tile).apply {
+            setTileModeXY(Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+        }
+    }
+
     // يجعل كل فيديو يأخذ عرض الصف كاملًا حتى لو كانت القائمة عمودين.
     override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
         super.onAttachedToRecyclerView(recyclerView)
+        recyclerView.background = patternBackground(recyclerView)
         recyclerView.post {
             val grid = recyclerView.layoutManager as? GridLayoutManager ?: return@post
             grid.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
