@@ -417,7 +417,7 @@ class SearchSuggest(
         p.setBackgroundDrawable(GradientDrawable().apply {
             setColor(Color.parseColor("#1F1F1F"))
             cornerRadius = 12f * d
-            setStroke((1f * d).toInt().coerceAtLeast(1), Color.parseColor("#333333"))
+            setStroke((1f * d).toInt().coerceAtLeast(1), Color.parseColor("#7130A0"))
         })
         p.setOnItemClickListener { _, _, pos, _ ->
             val t = items.getOrNull(pos)
