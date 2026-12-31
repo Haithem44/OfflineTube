@@ -19,6 +19,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import coil.ImageLoader
@@ -68,6 +69,18 @@ class VideoAdapter(
 
     init { setHasStableIds(true) }
 
+    // يجعل كل فيديو يأخذ عرض الصف كاملًا حتى لو كانت القائمة عمودين.
+    override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+        super.onAttachedToRecyclerView(recyclerView)
+        recyclerView.post {
+            val grid = recyclerView.layoutManager as? GridLayoutManager ?: return@post
+            grid.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                override fun getSpanSize(position: Int): Int = grid.spanCount
+            }
+            recyclerView.requestLayout()
+        }
+    }
+
     override fun getItemId(position: Int): Long = getItem(position).video.id
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
@@ -77,10 +90,7 @@ class VideoAdapter(
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(s.dp(7), s.dp(7), s.dp(7), s.dp(8))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#191722")); cornerRadius = s.dp(18).toFloat()
-            }
+            setPadding(0, 0, 0, 0)   // بدون المربع الأسود حول البطاقة
             layoutParams = RecyclerView.LayoutParams(-1, -2).apply {
                 setMargins(s.dp(7), s.dp(6), s.dp(7), s.dp(7))
             }
@@ -100,8 +110,8 @@ class VideoAdapter(
             setPadding(s.dp(3), s.dp(3), s.dp(3), s.dp(3))
         }
         thumbFrame.addView(thumb, FrameLayout.LayoutParams(-1, -1))
-        // القائمة عمودان؛ نحسب أبعاد الصورة من عرض العمود لا من عرض الشاشة بالكامل.
-        val thumbW = (s.screenWidth / 2 - s.dp(32)).coerceAtLeast(s.dp(120))
+        // بطاقة واحدة في كل صف؛ الصورة بعرض الشاشة تقريبًا.
+        val thumbW = s.screenWidth - s.dp(20)
 
         val badge = TextView(ctx).apply {
             text = "✓ تمت المشاهدة"
@@ -134,13 +144,13 @@ class VideoAdapter(
         bottom.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
 
         val title = TextView(ctx).apply {
-            setTextColor(Color.WHITE); textSize = 13.5f; typeface = s.bold
+            setTextColor(Color.WHITE); textSize = 12f; typeface = s.bold
             maxLines = 2; ellipsize = TextUtils.TruncateAt.END
         }
         info.addView(title)
 
         val duration = TextView(ctx).apply {
-            setTextColor(s.gray); textSize = 12f; typeface = s.regular
+            setTextColor(s.gray); textSize = 11f; typeface = s.regular
             setPadding(0, s.dp(4), 0, 0)
         }
         info.addView(duration)
@@ -192,7 +202,7 @@ class VideoAdapter(
         }
 
         // Coil يلغي الطلب تلقائيًا عند إعادة استخدام الـ ViewHolder، ويخزّن الصور في الذاكرة
-        val w = (style.screenWidth / 2 - style.dp(32)).coerceAtLeast(style.dp(120))
+        val w = style.screenWidth - style.dp(20)
         h.thumb.load(v.uri, imageLoader) {
             videoFrameMillis(1000)
             size(w, w * 9 / 16)
