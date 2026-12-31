@@ -9,6 +9,9 @@ import android.graphics.Path
 import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.media.MediaMetadataRetriever
 import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -31,6 +34,9 @@ import androidx.recyclerview.widget.RecyclerView
 import coil.ImageLoader
 import coil.load
 import coil.request.videoFrameMillis
+import coil.request.videoFrameOption
+import coil.size.Size
+import coil.transform.Transformation
 import java.util.Locale
 
 /** صف في القائمة: الفيديو + موضع المشاهدة + حالة "تمت المشاهدة" (DiffUtil يحدّث الصف عند تغيّر أي منها). */
@@ -44,6 +50,35 @@ data class VideoRow(
 private object VideoRowDiff : DiffUtil.ItemCallback<VideoRow>() {
     override fun areItemsTheSame(a: VideoRow, b: VideoRow) = a.video.id == b.video.id
     override fun areContentsTheSame(a: VideoRow, b: VideoRow) = a == b
+}
+
+/** يزيد حدّة الصورة قليلًا؛ يعمل في الخلفية وتُحفظ النتيجة في ذاكرة Coil. */
+private object SharpenTransformation : Transformation {
+    override val cacheKey = "sharpen-v1"
+
+    override suspend fun transform(input: Bitmap, size: Size): Bitmap {
+        val w = input.width
+        val h = input.height
+        val src = IntArray(w * h)
+        input.getPixels(src, 0, w, 0, 0, w, h)
+        val out = src.copyOf()
+        val amount = 0.3f
+        for (y in 1 until h - 1) {
+            for (x in 1 until w - 1) {
+                val i = y * w + x
+                var color = 0xFF shl 24
+                for (shift in intArrayOf(16, 8, 0)) {
+                    val c = (src[i] shr shift) and 0xFF
+                    val around = ((src[i - 1] shr shift) and 0xFF) + ((src[i + 1] shr shift) and 0xFF) +
+                        ((src[i - w] shr shift) and 0xFF) + ((src[i + w] shr shift) and 0xFF)
+                    val v = (c + amount * (c - around / 4f)).toInt().coerceIn(0, 255)
+                    color = color or (v shl shift)
+                }
+                out[i] = color
+            }
+        }
+        return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
+    }
 }
 
 class VideoAdapter(
@@ -114,6 +149,8 @@ class VideoAdapter(
         super.onAttachedToRecyclerView(recyclerView)
         recyclerView.background = patternBackground(recyclerView)
         recyclerView.post {
+            // إزالة الفراغ الجانبي للقائمة مع إبقاء الحشو العلوي والسفلي.
+            recyclerView.setPadding(0, recyclerView.paddingTop, 0, recyclerView.paddingBottom)
             val grid = recyclerView.layoutManager as? GridLayoutManager ?: return@post
             grid.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
                 override fun getSpanSize(position: Int): Int = grid.spanCount
@@ -133,13 +170,15 @@ class VideoAdapter(
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(0, 0, 0, 0)   // بدون المربع الأسود حول البطاقة
             layoutParams = RecyclerView.LayoutParams(-1, -2).apply {
-                setMargins(s.dp(7), s.dp(6), s.dp(7), s.dp(7))
+                setMargins(s.dp(2), 0, s.dp(2), 0)
             }
         }
 
         val thumb = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             clipToOutline = true
+            // تشبّع أعلى قليلًا دون مبالغة حتى تبقى الألوان واقعية.
+            colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.12f) })
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: Outline) {
                     outline.setRoundRect(0, 0, view.width, view.height, s.dp(14).toFloat())
@@ -152,7 +191,7 @@ class VideoAdapter(
         }
         thumbFrame.addView(thumb, FrameLayout.LayoutParams(-1, -1))
         // بطاقة واحدة في كل صف؛ الصورة بعرض الشاشة تقريبًا.
-        val thumbW = s.screenWidth - s.dp(20)
+        val thumbW = s.screenWidth - s.dp(4)
 
         val badge = TextView(ctx).apply {
             text = "✓ تمت المشاهدة"
@@ -176,7 +215,7 @@ class VideoAdapter(
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        card.addView(bottom, LinearLayout.LayoutParams(-1, -2).apply { topMargin = s.dp(6) })
+        card.addView(bottom, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 0 })
 
         val info = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -191,10 +230,18 @@ class VideoAdapter(
         info.addView(title)
 
         val duration = TextView(ctx).apply {
-            setTextColor(s.gray); textSize = 11f; typeface = s.regular
-            setPadding(0, s.dp(4), 0, 0)
+            setTextColor(Color.WHITE); textSize = 11f; typeface = s.bold
+            setPadding(s.dp(6), s.dp(1), s.dp(6), s.dp(1))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#CC000000")); cornerRadius = s.dp(6).toFloat()
+            }
         }
-        info.addView(duration)
+        thumbFrame.addView(
+            duration,
+            FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
+                setMargins(s.dp(9), s.dp(9), s.dp(9), s.dp(9))
+            }
+        )
 
         val bar = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
             progressTintList = ColorStateList.valueOf(s.red)
@@ -243,9 +290,12 @@ class VideoAdapter(
         }
 
         // Coil يلغي الطلب تلقائيًا عند إعادة استخدام الـ ViewHolder، ويخزّن الصور في الذاكرة
-        val w = style.screenWidth - style.dp(20)
+        val w = style.screenWidth - style.dp(4)
         h.thumb.load(v.uri, imageLoader) {
             videoFrameMillis(1000)
+            videoFrameOption(MediaMetadataRetriever.OPTION_CLOSEST) // الإطار المطلوب بالضبط
+            bitmapConfig(Bitmap.Config.ARGB_8888)                   // ألوان كاملة
+            transformations(SharpenTransformation)                  // حدّة خفيفة
             size(w, w * 9 / 16)
             placeholder(ColorDrawable(Color.parseColor("#252331")))
             error(ColorDrawable(Color.parseColor("#252331")))
