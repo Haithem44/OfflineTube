@@ -97,7 +97,7 @@ class FairyFlightView(context: Context) : View(context) {
     private val boy by lazy { load("fairy_boy") }
     private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-    /** رقم الدور (0..4) حتى لا تظهر كل الشخصيات في نفس الوقت. */
+    /** رقم الدور (0 أو 1) حتى لا تظهر كل الشخصيات في نفس الوقت. */
     var turn = 0
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -130,9 +130,9 @@ class FairyFlightView(context: Context) : View(context) {
         if (width <= 0 || height <= 0) return
         val d = resources.displayMetrics.density
         val a = phase * 2f * Math.PI.toFloat()
-        // تبقى ظاهرة 5 ثوانٍ (مع 0.7 للدخول و0.7 للخروج) كل 60 ثانية، ثم تختفي
+        // تبقى ظاهرة 5 ثوانٍ (مع 0.7 للدخول و0.7 للخروج) كل 24 ثانية، ثم تختفي
         val now = android.os.SystemClock.uptimeMillis() + turn * 12000L
-        val t = now % 60000L
+        val t = now % 24000L
         if (t > 6400L) return
         // مرة البنت ومرة الولد
         isBoy = (android.os.SystemClock.uptimeMillis() / 12000L) % 2L == 1L
@@ -403,7 +403,7 @@ class VideoAdapter(
         }
         h.badge.visibility = if (row.watched) View.VISIBLE else View.GONE
         h.fairyOverlay.watched = row.watched
-        h.fairyOverlay.turn = position % 5
+        h.fairyOverlay.turn = position % 2
 
         if (row.position > 0L && v.duration > 0L) {
             h.bar.max = v.duration.toInt()
