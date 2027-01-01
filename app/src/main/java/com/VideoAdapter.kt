@@ -87,6 +87,9 @@ private object SharpenTransformation : Transformation {
 
 /** شخصية صغيرة مجنّحة (ولد أو بنت) تطير على يسار صورة الفيديو، من ملفي الصور fairy_girl و fairy_boy. */
 class FairyFlightView(context: Context) : View(context) {
+    /** true لشخصية السلايد، و false لشخصية أول فيديو. */
+    var onSlider = false
+
     var watched = false
         set(value) { field = value; invalidate() }
 
@@ -128,8 +131,11 @@ class FairyFlightView(context: Context) : View(context) {
         // تدخل، تبقى 5 ثوانٍ تقريبًا، ثم تختفي في نجوم ذهبية، كل 12 ثانية
         val t = android.os.SystemClock.uptimeMillis() % 12000L
         if (t > 6400L) return
+        // دورة على السلايد ودورة على أول فيديو، حتى لا تظهر شخصيتان معًا
+        val cycle = android.os.SystemClock.uptimeMillis() / 12000L
+        if ((cycle % 2L == 0L) != onSlider) return
         // مرة البنت ومرة الولد
-        isBoy = (android.os.SystemClock.uptimeMillis() / 12000L) % 2L == 1L
+        isBoy = (cycle / 2L) % 2L == 1L
         val image = (if (isBoy) boy else girl) ?: return
         val shown = (t / 700f).coerceAtMost(1f)
         val leave = ((t - 5400L) / 1000f).coerceIn(0f, 1f) // 0 = موجودة، 1 = اختفت
