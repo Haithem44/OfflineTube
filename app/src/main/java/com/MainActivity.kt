@@ -674,9 +674,18 @@ class MainActivity : AppCompatActivity() {
 
         val listColumn = LinearLayout(this)
         listColumn.orientation = LinearLayout.VERTICAL
-        listColumn.addView(slider, LinearLayout.LayoutParams(-1, dp(205)).apply {
+        // السلايدر وفوقه الشخصية المجنّحة
+        val sliderBox = FrameLayout(this)
+        sliderBox.clipChildren = false
+        sliderBox.addView(slider, FrameLayout.LayoutParams(-1, dp(205)).apply {
             setMargins(dp(8), dp(8), dp(8), dp(4))
         })
+        val sliderFairy = FairyFlightView(this).apply {
+            onSlider = true
+            elevation = dp(12).toFloat()   // أعلى من ظل السلايدر حتى تظهر فوقه
+        }
+        sliderBox.addView(sliderFairy, FrameLayout.LayoutParams(-1, -1))
+        listColumn.addView(sliderBox, LinearLayout.LayoutParams(-1, -2))
         listColumn.addView(shortsSlider, LinearLayout.LayoutParams(-1, dp(205)).apply {
             setMargins(dp(8), dp(8), dp(8), dp(4))
         })
