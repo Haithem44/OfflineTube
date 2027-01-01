@@ -409,6 +409,7 @@ class MainActivity : AppCompatActivity() {
     private var commentsOpen = false
     private var commentsCount = 0
     private lateinit var gestures: GestureDetector
+    private var zoomHelper: ZoomHelper? = null   // الزوم بإصبعين
     private val pauseDrawable = IconDrawable(IconDrawable.PAUSE, Color.WHITE)
     private val playDrawable = IconDrawable(IconDrawable.PLAY_FILLED, Color.WHITE)
 
@@ -828,9 +829,10 @@ class MainActivity : AppCompatActivity() {
         child.cameraDistance = 9000f * resources.displayMetrics.density
         child.pivotX = child.width / 2f
         child.pivotY = child.height / 2f
-        child.rotationX = off * tiltScroll
+        val shortsCard = recycler.adapter === shortsGrid   // الميلان يبقى في Shorts فقط
+        child.rotationX = if (shortsCard) off * tiltScroll else 0f
         if (child !== pressedRow) {
-            val sc = 1f - Math.abs(off) * 0.05f
+            val sc = if (shortsCard) 1f - Math.abs(off) * 0.05f else 1f
             child.rotationY = 0f; child.scaleX = sc; child.scaleY = sc
         }
     }
@@ -1842,6 +1844,16 @@ class MainActivity : AppCompatActivity() {
         playerRoot.addView(commentsPanel, FrameLayout.LayoutParams(dp(320), -1, Gravity.END))
 
         setupGestures()
+        zoomHelper = ZoomHelper(this, aspectLayout)
+    }
+
+    // الزوم يعمل فقط والمشغّل ظاهر وغير مقفل والتعليقات مغلقة
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        val zoom = zoomHelper
+        if (zoom == null || playerRoot.visibility != View.VISIBLE || locked || commentsOpen) {
+            return super.dispatchTouchEvent(ev)
+        }
+        return zoom.dispatch(ev) { super.dispatchTouchEvent(it) }
     }
 
     private var glowAnim: ValueAnimator? = null
@@ -1973,7 +1985,7 @@ class MainActivity : AppCompatActivity() {
                     // Shorts: السحب العمودي في وسط الشاشة ينقل بين الفيديوهات
                     // (الحافتان تبقيان للسطوع والصوت)
                     val isShortNow = current?.let { isShort(it) } == true
-                    if (gestureMode == 1 && isShortNow && e1.x > w * 0.15f && e1.x < w * 0.85f) gestureMode = 3
+                    if (gestureMode == 1 && isShortNow && zoomHelper?.isZoomed != true && e1.x > w * 0.15f && e1.x < w * 0.85f) gestureMode = 3
                 }
 
                 if (gestureMode == 3) {
@@ -2428,6 +2440,7 @@ class MainActivity : AppCompatActivity() {
 
     @androidx.annotation.OptIn(UnstableApi::class)
     private fun openPlayer(v: VideoItem) {
+        zoomHelper?.reset()
         current = v
         suggest.commit(query)
         playerTitle.text = titleFor(v)
@@ -2501,6 +2514,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun closePlayer() {
+        zoomHelper?.reset()
         val p = player
         val c = current
         if (p != null && c != null && prepared) saveProgress(p, c)
