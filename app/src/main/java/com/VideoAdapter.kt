@@ -85,12 +85,18 @@ private object SharpenTransformation : Transformation {
 }
 
 
-/** طبقة جنيات خفيفة تُرسم مباشرة فوق صورة الفيديو دون ملفات صور إضافية. */
+/** شخصية صغيرة مجنّحة (ولد أو بنت) تطير على يسار صورة الفيديو، مرسومة بالكود دون ملفات صور. */
 class FairyFlightView(context: Context) : View(context) {
+    var isBoy = false
+        set(value) { field = value; invalidate() }
+
+    /** رقم الدور (0..4) حتى لا تظهر كل الشخصيات في نفس الوقت. */
+    var turn = 0
+
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var phase = 0f
     private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 5200L
+        duration = 2400L
         repeatCount = ValueAnimator.INFINITE
         interpolator = LinearInterpolator()
         addUpdateListener { phase = it.animatedValue as Float; invalidate() }
@@ -115,40 +121,136 @@ class FairyFlightView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (width <= 0 || height <= 0) return
-        val density = resources.displayMetrics.density
+        val d = resources.displayMetrics.density
+        val a = phase * 2f * Math.PI.toFloat()
+        // تظهر 4.5 ثوانٍ كل 25 ثانية، ثم تختفي
+        val t = (android.os.SystemClock.uptimeMillis() + turn * 5000L) % 25000L
+        if (t > 4500L) return
+        // تدخل من اليسار ثم تخرج منه
+        val shown = (minOf(t, 4500L - t) / 700f).coerceAtMost(1f)
         val save = canvas.save()
-        canvas.scale(density, density)
-        val wd = width / density
-        val hd = height / density
-        val p = phase % 1f
-        drawFairy(canvas, 18f + p * (wd - 36f), hd * (0.28f + 0.10f * kotlin.math.sin(p * Math.PI * 2.0).toFloat()), 1.55f, p * 360f)
-        drawFairy(canvas, 22f + (1f-p) * (wd - 44f), hd * (0.70f + 0.07f * kotlin.math.cos(p * Math.PI * 2.0).toFloat()), 1.20f, -p * 360f)
-        for (i in 0..7) {
-            val t=(p+i*0.137f)%1f
-            val sx=(wd*(0.08f+i*0.115f)+t*wd*0.12f)%wd
-            val sy=hd*(0.16f+(i%4)*0.22f)+kotlin.math.sin((p*6.28f+i).toDouble()).toFloat()*hd*0.025f
-            paint.color=Color.argb(220,255,244,150); paint.style=Paint.Style.FILL
-            canvas.drawCircle(sx,sy,2.2f,paint); canvas.drawLine(sx-5f,sy,sx+5f,sy,paint); canvas.drawLine(sx,sy-5f,sx,sy+5f,paint)
-        }
+        canvas.translate(-110f * d * (1f - shown), 0f)
+        if (shown == 1f) drawBubble(canvas, d)
+        canvas.translate((52f + 5f * kotlin.math.cos(a)) * d, height * 0.45f + 7f * kotlin.math.sin(a) * d)
+        canvas.scale(1.4f * d, 1.4f * d)
+        drawTrail(canvas)
+        canvas.rotate(8f)
+        drawWings(canvas, kotlin.math.sin(a * 14f))
+        drawBody(canvas)
+        drawHead(canvas)
         canvas.restoreToCount(save)
     }
 
-    private fun drawFairy(canvas: Canvas, x: Float, y: Float, scale: Float, rotation: Float) {
-        val save=canvas.save(); canvas.translate(x,y); canvas.rotate(rotation*0.10f); canvas.scale(scale,scale)
-        val flap=kotlin.math.sin((phase*Math.PI*8.0).toDouble()).toFloat(); val wing=8f+kotlin.math.abs(flap)*5f
-        paint.style=Paint.Style.FILL; paint.color=Color.argb(65,255,225,120); canvas.drawCircle(0f,0f,17f,paint)
-        paint.color=Color.argb(220,190,235,255)
-        val left=Path().apply { moveTo(-3f,-2f); cubicTo(-13f,-wing-19f,-30f,-wing-8f,-7f,5f); close() }
-        val right=Path().apply { moveTo(3f,-2f); cubicTo(13f,-wing-19f,30f,-wing-8f,7f,5f); close() }
-        canvas.drawPath(left,paint); canvas.drawPath(right,paint)
-        paint.color=Color.rgb(255,105,180)
-        val dress=Path().apply { moveTo(-4f,1f); lineTo(4f,1f); lineTo(8f,19f); lineTo(-8f,19f); close() }; canvas.drawPath(dress,paint)
-        paint.color=Color.rgb(255,224,190); canvas.drawCircle(0f,-7f,6f,paint)
-        paint.color=Color.rgb(112,65,145); canvas.drawCircle(-1f,-10f,5.5f,paint)
-        paint.color=Color.rgb(255,220,90)
-        val crown=Path().apply { moveTo(-5f,-12f); lineTo(-3f,-18f); lineTo(0f,-13f); lineTo(3f,-18f); lineTo(5f,-12f); close() }; canvas.drawPath(crown,paint)
-        paint.color=Color.rgb(255,248,170); paint.strokeWidth=1.8f; canvas.drawLine(5f,7f,17f,-1f,paint); canvas.drawCircle(18f,-2f,3f,paint)
-        canvas.restoreToCount(save)
+    private fun drawBubble(c: Canvas, d: Float) {
+        val text = if (isBoy) "شاهدني مرة أخرى! ▶" else "تعال شاهدني! ▶"
+        val save = c.save()
+        c.translate(80f * d, height * 0.45f - 48f * d)
+        c.scale(d, d)
+        paint.textSize = 12f
+        paint.textAlign = Paint.Align.CENTER
+        paint.isFakeBoldText = true
+        val w = paint.measureText(text) + 18f
+        fill(Color.WHITE)
+        c.drawRoundRect(RectF(0f, 0f, w, 24f), 12f, 12f, paint)
+        c.drawPath(Path().apply { moveTo(8f, 20f); lineTo(-3f, 31f); lineTo(20f, 23f); close() }, paint)
+        fill(Color.rgb(160, 30, 200))
+        c.drawText(text, w / 2f, 16.5f, paint)
+        c.restoreToCount(save)
+    }
+
+    private fun fill(color: Int) { paint.style = Paint.Style.FILL; paint.color = color }
+
+    private fun stroke(color: Int, w: Float) {
+        paint.style = Paint.Style.STROKE; paint.color = color
+        paint.strokeWidth = w; paint.strokeCap = Paint.Cap.ROUND
+    }
+
+    private fun oval(c: Canvas, l: Float, t: Float, r: Float, b: Float) = c.drawOval(RectF(l, t, r, b), paint)
+
+    /** أثر النجوم اللامعة خلف الشخصية. */
+    private fun drawTrail(c: Canvas) {
+        for (i in 0..6) {
+            val t = (phase + i / 7f) % 1f
+            val x = -8f - t * 24f
+            val y = 10f + t * 16f + (i % 3) * 3f
+            val r = 3f * (1f - t)
+            stroke(Color.argb((255 * (1f - t)).toInt(), 255, 226, 110), 1.2f)
+            c.drawLine(x - r, y, x + r, y, paint)
+            c.drawLine(x, y - r, x, y + r, paint)
+        }
+    }
+
+    /** أجنحة شفافة مثل أجنحة النحلة ترفرف بسرعة. */
+    private fun drawWings(c: Canvas, flap: Float) {
+        for (side in floatArrayOf(-1f, 1f)) {
+            val save = c.save()
+            c.translate(side * 3f, 1f)
+            c.scale(side, 1f)
+            c.rotate(-30f + flap * 18f)
+            fill(Color.argb(150, 190, 235, 255)); oval(c, 0f, -8f, 24f, 5f)
+            stroke(Color.argb(230, 255, 255, 255), 0.8f); oval(c, 0f, -8f, 24f, 5f)
+            c.drawLine(2f, -1f, 19f, -3f, paint)
+            fill(Color.argb(130, 220, 200, 255)); oval(c, 0f, 1f, 15f, 10f)
+            c.restoreToCount(save)
+        }
+    }
+
+    private fun drawBody(c: Canvas) {
+        val skin = Color.rgb(255, 219, 188)
+        stroke(if (isBoy) Color.rgb(45, 55, 95) else skin, 3.2f)
+        c.drawLine(-2f, 12f, -7f, 21f, paint)
+        c.drawLine(2f, 12f, 0f, 23f, paint)
+        fill(Color.rgb(60, 35, 30))
+        oval(c, -11f, 19f, -5f, 24f); oval(c, -3f, 21f, 3f, 26f)
+
+        if (isBoy) {
+            fill(Color.rgb(45, 50, 70)); c.drawRoundRect(RectF(-6f, -1f, 6f, 13f), 4f, 4f, paint)
+            fill(Color.rgb(230, 55, 55)); c.drawRect(-2f, 0f, 2f, 12f, paint)
+        } else {
+            fill(Color.rgb(255, 125, 185))
+            c.drawPath(Path().apply {
+                moveTo(-4f, 0f); lineTo(4f, 0f); lineTo(10f, 15f)
+                quadTo(0f, 19f, -10f, 15f); close()
+            }, paint)
+        }
+        // ذراع تشير إلى الأمام وأخرى للخلف
+        stroke(skin, 2.8f)
+        c.drawLine(4f, 3f, 15f, 5f, paint)
+        c.drawLine(-4f, 3f, -10f, 9f, paint)
+    }
+
+    private fun drawHead(c: Canvas) {
+        val hair = if (isBoy) Color.rgb(75, 45, 35) else Color.rgb(105, 60, 40)
+        fill(hair)
+        if (!isBoy) oval(c, -13f, -22f, 13f, 4f)
+        fill(Color.rgb(255, 219, 188)); c.drawCircle(0f, -10f, 10f, paint)
+        // الشعر
+        fill(hair)
+        c.drawPath(Path().apply {
+            moveTo(-11f, -9f)
+            cubicTo(-13f, -26f, 13f, -26f, 11f, -9f)
+            lineTo(7f, -15f); lineTo(3f, -12f); lineTo(0f, -16f); lineTo(-5f, -12f); lineTo(-7f, -15f)
+            close()
+        }, paint)
+
+        if (isBoy) {
+            // عينان ضاحكتان
+            stroke(Color.rgb(50, 30, 25), 1.2f)
+            c.drawArc(RectF(-6f, -10f, -2f, -6f), 180f, 180f, false, paint)
+            c.drawArc(RectF(2f, -10f, 6f, -6f), 180f, 180f, false, paint)
+        } else {
+            fill(Color.rgb(70, 40, 30))
+            oval(c, -5.5f, -11f, -2.5f, -6.5f); oval(c, 2.5f, -11f, 5.5f, -6.5f)
+            fill(Color.WHITE)
+            c.drawCircle(-3.5f, -10f, 0.7f, paint); c.drawCircle(4.5f, -10f, 0.7f, paint)
+            // الفيونكة
+            fill(Color.rgb(255, 80, 150))
+            oval(c, 2f, -24f, 9f, -19f); oval(c, 8f, -22f, 14f, -16f); c.drawCircle(8.5f, -20f, 2f, paint)
+        }
+        fill(Color.argb(110, 255, 110, 130))
+        c.drawCircle(-6.5f, -5f, 1.8f, paint); c.drawCircle(6.5f, -5f, 1.8f, paint)
+        stroke(Color.rgb(170, 60, 60), 1.1f)
+        c.drawArc(RectF(-3f, -7f, 3f, -3f), 20f, 140f, false, paint)
     }
 }
 
@@ -262,8 +364,8 @@ class VideoAdapter(
             setPadding(s.dp(3), s.dp(3), s.dp(3), s.dp(3))
         }
         thumbFrame.addView(thumb, FrameLayout.LayoutParams(-1, -1))
-        // جنيات متحركة فوق الصورة مع إبقاء الصورة واضحة.
-        val fairyOverlay = FairyFlightView(ctx).apply { alpha = 0.92f }
+        // شخصية مجنّحة متحركة فوق الصورة مع إبقاء الصورة واضحة.
+        val fairyOverlay = FairyFlightView(ctx).apply { alpha = 1f }
         thumbFrame.addView(fairyOverlay, FrameLayout.LayoutParams(-1, -1))
         fairyOverlay.bringToFront()
         // بطاقة واحدة في كل صف؛ الصورة بعرض الشاشة تقريبًا.
@@ -356,6 +458,8 @@ class VideoAdapter(
             cornerRadius = style.dp(15).toFloat()
         }
         h.badge.visibility = if (row.watched) View.VISIBLE else View.GONE
+        h.fairyOverlay.isBoy = row.watched // ولد لما تمت مشاهدته، وبنت للباقي
+        h.fairyOverlay.turn = position % 5
 
         if (row.position > 0L && v.duration > 0L) {
             h.bar.max = v.duration.toInt()
