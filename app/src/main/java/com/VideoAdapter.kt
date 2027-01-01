@@ -95,9 +95,6 @@ class FairyFlightView(context: Context) : View(context) {
     private val boy by lazy { android.graphics.BitmapFactory.decodeResource(resources, R.drawable.fairy_boy) }
     private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-    /** رقم الدور (0 أو 1) حتى لا تظهر كل الشخصيات في نفس الوقت. */
-    var turn = 0
-
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var phase = 0f
     private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -128,14 +125,14 @@ class FairyFlightView(context: Context) : View(context) {
         if (width <= 0 || height <= 0) return
         val d = resources.displayMetrics.density
         val a = phase * 2f * Math.PI.toFloat()
-        // تبقى ظاهرة 5 ثوانٍ (مع 0.7 للدخول و0.7 للخروج) كل 24 ثانية، ثم تختفي
-        val now = android.os.SystemClock.uptimeMillis() + turn * 12000L
-        val t = now % 24000L
+        // تدخل، تبقى 5 ثوانٍ تقريبًا، ثم تختفي في نجوم ذهبية، كل 12 ثانية
+        val t = android.os.SystemClock.uptimeMillis() % 12000L
         if (t > 6400L) return
         // مرة البنت ومرة الولد
         isBoy = (android.os.SystemClock.uptimeMillis() / 12000L) % 2L == 1L
         val image = (if (isBoy) boy else girl) ?: return
-        val shown = (minOf(t, 6400L - t) / 700f).coerceAtMost(1f)
+        val shown = (t / 700f).coerceAtMost(1f)
+        val leave = ((t - 5400L) / 1000f).coerceIn(0f, 1f) // 0 = موجودة، 1 = اختفت
         val save = canvas.save()
         canvas.translate(-140f * d * (1f - shown), 0f)
 
@@ -150,9 +147,47 @@ class FairyFlightView(context: Context) : View(context) {
         drawTrail(canvas)
         canvas.restoreToCount(trail)
 
+        imagePaint.alpha = (255 * (1f - (leave * 2f).coerceAtMost(1f))).toInt()
         canvas.drawBitmap(image, null, RectF(x, y, x + w, y + h), imagePaint)
-        if (shown == 1f) drawBubble(canvas, d)
+        if (leave == 0f) {
+            // العصا السحرية في يدها، تلوّح نحو الفيديو
+            val handX = x + w * (if (isBoy) 0.82f else 0.66f)
+            val handY = y + h * (if (isBoy) 0.70f else 0.80f)
+            val tipX = handX + 36f * d
+            val tipY = handY - (22f - 10f * kotlin.math.sin(a * 2f)) * d
+            stroke(Color.rgb(150, 90, 30), 3f * d)
+            canvas.drawLine(handX, handY, tipX, tipY, paint)
+            drawStar(canvas, tipX, tipY, (10f + 2f * kotlin.math.sin(a * 4f)) * d)
+            if (shown == 1f) drawBubble(canvas, d)
+        } else {
+            drawGoldBurst(canvas, x + w / 2f, y + h / 2f, leave, d)
+        }
         canvas.restoreToCount(save)
+    }
+
+    private fun drawStar(c: Canvas, cx: Float, cy: Float, r: Float, alpha: Int = 255) {
+        val path = Path()
+        for (i in 0..9) {
+            val angle = Math.PI * i / 5 - Math.PI / 2
+            val radius = if (i % 2 == 0) r else r * 0.45f
+            val px = cx + radius * kotlin.math.cos(angle).toFloat()
+            val py = cy + radius * kotlin.math.sin(angle).toFloat()
+            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+        }
+        path.close()
+        fill(Color.argb(alpha, 255, 200, 30))
+        c.drawPath(path, paint)
+    }
+
+    /** انفجار نجوم ذهبية عند اختفاء الشخصية. */
+    private fun drawGoldBurst(c: Canvas, cx: Float, cy: Float, p: Float, d: Float) {
+        val alpha = (255 * (1f - p)).toInt()
+        for (i in 0 until 28) {
+            val angle = i * 2.4f
+            val dist = (15f + (i % 5) * 18f) * p * d * 1.4f
+            drawStar(c, cx + dist * kotlin.math.cos(angle), cy + dist * kotlin.math.sin(angle) + 30f * p * p * d,
+                (4f + i % 4 * 2f) * d, alpha)
+        }
     }
 
     private fun drawBubble(c: Canvas, d: Float) {
@@ -273,6 +308,10 @@ class VideoAdapter(
             }
             recyclerView.requestLayout()
         }
+    }
+
+    override fun onCurrentListChanged(previousList: MutableList<VideoRow>, currentList: MutableList<VideoRow>) {
+        if (previousList.firstOrNull()?.video?.id != currentList.firstOrNull()?.video?.id) notifyDataSetChanged()
     }
 
     override fun getItemId(position: Int): Long = getItem(position).video.id
@@ -401,7 +440,8 @@ class VideoAdapter(
         }
         h.badge.visibility = if (row.watched) View.VISIBLE else View.GONE
         h.fairyOverlay.watched = row.watched
-        h.fairyOverlay.turn = position % 2
+        // الشخصية على أول فيديو فقط حتى تراها دائمًا
+        h.fairyOverlay.visibility = if (position == 0) View.VISIBLE else View.GONE
 
         if (row.position > 0L && v.duration > 0L) {
             h.bar.max = v.duration.toInt()
