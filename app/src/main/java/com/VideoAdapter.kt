@@ -54,7 +54,7 @@ private object VideoRowDiff : DiffUtil.ItemCallback<VideoRow>() {
 
 /** يزيد حدّة الصورة قليلًا؛ يعمل في الخلفية وتُحفظ النتيجة في ذاكرة Coil. */
 private object SharpenTransformation : Transformation {
-    override val cacheKey = "natural-clarity-v2"
+    override val cacheKey = "sharpen-v1"
 
     override suspend fun transform(input: Bitmap, size: Size): Bitmap {
         val w = input.width
@@ -62,12 +62,12 @@ private object SharpenTransformation : Transformation {
         val src = IntArray(w * h)
         input.getPixels(src, 0, w, 0, 0, w, h)
         val out = src.copyOf()
-        val amount = 0.16f
+        val amount = 0.3f
         for (y in 1 until h - 1) {
             for (x in 1 until w - 1) {
                 val i = y * w + x
                 var color = 0xFF shl 24
-                for (shift in CHANNEL_SHIFTS) {
+                for (shift in intArrayOf(16, 8, 0)) {
                     val c = (src[i] shr shift) and 0xFF
                     val around = ((src[i - 1] shr shift) and 0xFF) + ((src[i + 1] shr shift) and 0xFF) +
                         ((src[i - w] shr shift) and 0xFF) + ((src[i + w] shr shift) and 0xFF)
@@ -79,8 +79,6 @@ private object SharpenTransformation : Transformation {
         }
         return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
     }
-
-    private val CHANNEL_SHIFTS = intArrayOf(16, 8, 0)
 }
 
 class VideoAdapter(
@@ -179,16 +177,8 @@ class VideoAdapter(
         val thumb = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             clipToOutline = true
-            // توازن طبيعي: إزالة البهتان برفع بسيط للتباين والتشبّع دون تغيير ألوان البشرة بقوة.
-            colorFilter = ColorMatrixColorFilter(ColorMatrix().apply {
-                setSaturation(1.07f)
-                postConcat(ColorMatrix(floatArrayOf(
-                    1.07f, 0f, 0f, 0f, 2f,
-                    0f, 1.07f, 0f, 0f, 2f,
-                    0f, 0f, 1.07f, 0f, 2f,
-                    0f, 0f, 0f, 1f, 0f
-                )))
-            })
+            // تشبّع أعلى قليلًا دون مبالغة حتى تبقى الألوان واقعية.
+            colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.12f) })
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: Outline) {
                     outline.setRoundRect(0, 0, view.width, view.height, s.dp(14).toFloat())
@@ -302,14 +292,11 @@ class VideoAdapter(
         // Coil يلغي الطلب تلقائيًا عند إعادة استخدام الـ ViewHolder، ويخزّن الصور في الذاكرة
         val w = style.screenWidth - style.dp(4)
         h.thumb.load(v.uri, imageLoader) {
-            // نختار لقطة من ثلث الفيديو بدل أول ثانية؛ غالبًا تكون أوضح وتمثل المحتوى أفضل.
-            videoFrameMillis((v.duration / 3L).coerceAtLeast(0L))
-            videoFrameOption(MediaMetadataRetriever.OPTION_CLOSEST)
-            bitmapConfig(Bitmap.Config.ARGB_8888)
-            transformations(SharpenTransformation)
-            // فك الصورة بحجم أكبر قليلًا من العرض النهائي لتحسين الحواف عند تصغيرها.
-            val decodeWidth = (w * 1.25f).toInt().coerceAtLeast(w)
-            size(decodeWidth, decodeWidth * 9 / 16)
+            videoFrameMillis(1000)
+            videoFrameOption(MediaMetadataRetriever.OPTION_CLOSEST) // الإطار المطلوب بالضبط
+            bitmapConfig(Bitmap.Config.ARGB_8888)                   // ألوان كاملة
+            transformations(SharpenTransformation)                  // حدّة خفيفة
+            size(w, w * 9 / 16)
             placeholder(ColorDrawable(Color.parseColor("#252331")))
             error(ColorDrawable(Color.parseColor("#252331")))
             crossfade(150)
