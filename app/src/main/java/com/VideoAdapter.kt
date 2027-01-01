@@ -85,10 +85,17 @@ private object SharpenTransformation : Transformation {
 }
 
 
-/** شخصية صغيرة مجنّحة (ولد أو بنت) تطير على يسار صورة الفيديو، مرسومة بالكود دون ملفات صور. */
+/** شخصية صغيرة مجنّحة (ولد أو بنت) تطير على يسار صورة الفيديو، من ملفي الصور fairy_girl و fairy_boy. */
 class FairyFlightView(context: Context) : View(context) {
-    var isBoy = false
+    var watched = false
         set(value) { field = value; invalidate() }
+
+    private var isBoy = false
+    private fun load(name: String) = android.graphics.BitmapFactory.decodeResource(
+        resources, resources.getIdentifier(name, "drawable", context.packageName))
+    private val girl by lazy { load("fairy_girl") }
+    private val boy by lazy { load("fairy_boy") }
+    private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     /** رقم الدور (0..4) حتى لا تظهر كل الشخصيات في نفس الوقت. */
     var turn = 0
@@ -123,28 +130,37 @@ class FairyFlightView(context: Context) : View(context) {
         if (width <= 0 || height <= 0) return
         val d = resources.displayMetrics.density
         val a = phase * 2f * Math.PI.toFloat()
-        // تظهر 4.5 ثوانٍ كل 25 ثانية، ثم تختفي
-        val t = (android.os.SystemClock.uptimeMillis() + turn * 5000L) % 25000L
-        if (t > 4500L) return
-        // تدخل من اليسار ثم تخرج منه
-        val shown = (minOf(t, 4500L - t) / 700f).coerceAtMost(1f)
+        // تبقى ظاهرة 5 ثوانٍ (مع 0.7 للدخول و0.7 للخروج) كل 60 ثانية، ثم تختفي
+        val now = android.os.SystemClock.uptimeMillis() + turn * 12000L
+        val t = now % 60000L
+        if (t > 6400L) return
+        // مرة البنت ومرة الولد
+        isBoy = (android.os.SystemClock.uptimeMillis() / 12000L) % 2L == 1L
+        val image = (if (isBoy) boy else girl) ?: return
+        val shown = (minOf(t, 6400L - t) / 700f).coerceAtMost(1f)
         val save = canvas.save()
-        canvas.translate(-110f * d * (1f - shown), 0f)
-        if (shown == 1f) drawBubble(canvas, d)
-        canvas.translate((52f + 5f * kotlin.math.cos(a)) * d, height * 0.45f + 7f * kotlin.math.sin(a) * d)
-        canvas.scale(1.4f * d, 1.4f * d)
+        canvas.translate(-140f * d * (1f - shown), 0f)
+
+        val w = 125f * d
+        val h = w * image.height / image.width
+        val x = 4f * d + 5f * d * kotlin.math.cos(a)
+        val y = height * 0.52f - h / 2f + 7f * d * kotlin.math.sin(a)
+        // أثر النجوم خلف الشخصية
+        val trail = canvas.save()
+        canvas.translate(x + 40f * d, y + h * 0.55f)
+        canvas.scale(1.6f * d, 1.6f * d)
         drawTrail(canvas)
-        canvas.rotate(8f)
-        drawWings(canvas, kotlin.math.sin(a * 14f))
-        drawBody(canvas)
-        drawHead(canvas)
+        canvas.restoreToCount(trail)
+
+        canvas.drawBitmap(image, null, RectF(x, y, x + w, y + h), imagePaint)
+        if (shown == 1f) drawBubble(canvas, d)
         canvas.restoreToCount(save)
     }
 
     private fun drawBubble(c: Canvas, d: Float) {
-        val text = if (isBoy) "شاهدني مرة أخرى! ▶" else "تعال شاهدني! ▶"
+        val text = if (watched) "شاهدني مرة أخرى! ▶" else "تعال شاهدني! ▶"
         val save = c.save()
-        c.translate(80f * d, height * 0.45f - 48f * d)
+        c.translate(120f * d, height * 0.52f - 60f * d)
         c.scale(d, d)
         paint.textSize = 12f
         paint.textAlign = Paint.Align.CENTER
@@ -180,78 +196,6 @@ class FairyFlightView(context: Context) : View(context) {
         }
     }
 
-    /** أجنحة شفافة مثل أجنحة النحلة ترفرف بسرعة. */
-    private fun drawWings(c: Canvas, flap: Float) {
-        for (side in floatArrayOf(-1f, 1f)) {
-            val save = c.save()
-            c.translate(side * 3f, 1f)
-            c.scale(side, 1f)
-            c.rotate(-30f + flap * 18f)
-            fill(Color.argb(150, 190, 235, 255)); oval(c, 0f, -8f, 24f, 5f)
-            stroke(Color.argb(230, 255, 255, 255), 0.8f); oval(c, 0f, -8f, 24f, 5f)
-            c.drawLine(2f, -1f, 19f, -3f, paint)
-            fill(Color.argb(130, 220, 200, 255)); oval(c, 0f, 1f, 15f, 10f)
-            c.restoreToCount(save)
-        }
-    }
-
-    private fun drawBody(c: Canvas) {
-        val skin = Color.rgb(255, 219, 188)
-        stroke(if (isBoy) Color.rgb(45, 55, 95) else skin, 3.2f)
-        c.drawLine(-2f, 12f, -7f, 21f, paint)
-        c.drawLine(2f, 12f, 0f, 23f, paint)
-        fill(Color.rgb(60, 35, 30))
-        oval(c, -11f, 19f, -5f, 24f); oval(c, -3f, 21f, 3f, 26f)
-
-        if (isBoy) {
-            fill(Color.rgb(45, 50, 70)); c.drawRoundRect(RectF(-6f, -1f, 6f, 13f), 4f, 4f, paint)
-            fill(Color.rgb(230, 55, 55)); c.drawRect(-2f, 0f, 2f, 12f, paint)
-        } else {
-            fill(Color.rgb(255, 125, 185))
-            c.drawPath(Path().apply {
-                moveTo(-4f, 0f); lineTo(4f, 0f); lineTo(10f, 15f)
-                quadTo(0f, 19f, -10f, 15f); close()
-            }, paint)
-        }
-        // ذراع تشير إلى الأمام وأخرى للخلف
-        stroke(skin, 2.8f)
-        c.drawLine(4f, 3f, 15f, 5f, paint)
-        c.drawLine(-4f, 3f, -10f, 9f, paint)
-    }
-
-    private fun drawHead(c: Canvas) {
-        val hair = if (isBoy) Color.rgb(75, 45, 35) else Color.rgb(105, 60, 40)
-        fill(hair)
-        if (!isBoy) oval(c, -13f, -22f, 13f, 4f)
-        fill(Color.rgb(255, 219, 188)); c.drawCircle(0f, -10f, 10f, paint)
-        // الشعر
-        fill(hair)
-        c.drawPath(Path().apply {
-            moveTo(-11f, -9f)
-            cubicTo(-13f, -26f, 13f, -26f, 11f, -9f)
-            lineTo(7f, -15f); lineTo(3f, -12f); lineTo(0f, -16f); lineTo(-5f, -12f); lineTo(-7f, -15f)
-            close()
-        }, paint)
-
-        if (isBoy) {
-            // عينان ضاحكتان
-            stroke(Color.rgb(50, 30, 25), 1.2f)
-            c.drawArc(RectF(-6f, -10f, -2f, -6f), 180f, 180f, false, paint)
-            c.drawArc(RectF(2f, -10f, 6f, -6f), 180f, 180f, false, paint)
-        } else {
-            fill(Color.rgb(70, 40, 30))
-            oval(c, -5.5f, -11f, -2.5f, -6.5f); oval(c, 2.5f, -11f, 5.5f, -6.5f)
-            fill(Color.WHITE)
-            c.drawCircle(-3.5f, -10f, 0.7f, paint); c.drawCircle(4.5f, -10f, 0.7f, paint)
-            // الفيونكة
-            fill(Color.rgb(255, 80, 150))
-            oval(c, 2f, -24f, 9f, -19f); oval(c, 8f, -22f, 14f, -16f); c.drawCircle(8.5f, -20f, 2f, paint)
-        }
-        fill(Color.argb(110, 255, 110, 130))
-        c.drawCircle(-6.5f, -5f, 1.8f, paint); c.drawCircle(6.5f, -5f, 1.8f, paint)
-        stroke(Color.rgb(170, 60, 60), 1.1f)
-        c.drawArc(RectF(-3f, -7f, 3f, -3f), 20f, 140f, false, paint)
-    }
 }
 
 class VideoAdapter(
@@ -458,7 +402,7 @@ class VideoAdapter(
             cornerRadius = style.dp(15).toFloat()
         }
         h.badge.visibility = if (row.watched) View.VISIBLE else View.GONE
-        h.fairyOverlay.isBoy = row.watched // ولد لما تمت مشاهدته، وبنت للباقي
+        h.fairyOverlay.watched = row.watched
         h.fairyOverlay.turn = position % 5
 
         if (row.position > 0L && v.duration > 0L) {
