@@ -14,6 +14,15 @@ class ZoomHelper(context: Context, private val video: View) {
     private var lastX = 0f
     private var lastY = 0f
 
+    val isZoomed: Boolean get() = zoom > 1f
+
+    init {
+        // عند تدوير الشاشة أو تغيّر حجم الفيديو نرجع للحجم الطبيعي
+        video.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
+            if (r - l != oldR - oldL || b - t != oldB - oldT) reset()
+        }
+    }
+
     private val detector = ScaleGestureDetector(
         context,
         object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
