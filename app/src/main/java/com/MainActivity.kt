@@ -675,7 +675,13 @@ class MainActivity : AppCompatActivity() {
         val listColumn = LinearLayout(this)
         listColumn.orientation = LinearLayout.VERTICAL
         // السلايدر وفوقه الشخصية المجنّحة
-        val sliderBox = FrameLayout(this)
+        // ارتفاع ثابت بقدر السلايدر فقط، وصفر عندما يكون مخفيًا
+        val sliderBox = object : FrameLayout(this) {
+            override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+                val h = if (slider.visibility == View.GONE) 0 else dp(217)
+                super.onMeasure(widthSpec, View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+            }
+        }
         sliderBox.clipChildren = false
         sliderBox.addView(slider, FrameLayout.LayoutParams(-1, dp(205)).apply {
             setMargins(dp(8), dp(8), dp(8), dp(4))
