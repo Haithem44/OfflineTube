@@ -91,10 +91,8 @@ class FairyFlightView(context: Context) : View(context) {
         set(value) { field = value; invalidate() }
 
     private var isBoy = false
-    private fun load(name: String) = android.graphics.BitmapFactory.decodeResource(
-        resources, resources.getIdentifier(name, "drawable", context.packageName))
-    private val girl by lazy { load("fairy_girl") }
-    private val boy by lazy { load("fairy_boy") }
+    private val girl by lazy { android.graphics.BitmapFactory.decodeResource(resources, R.drawable.fairy_girl) }
+    private val boy by lazy { android.graphics.BitmapFactory.decodeResource(resources, R.drawable.fairy_boy) }
     private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     /** رقم الدور (0 أو 1) حتى لا تظهر كل الشخصيات في نفس الوقت. */
