@@ -8,8 +8,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Shader
 import android.graphics.RectF
-import android.animation.ValueAnimator
-import android.view.animation.LinearInterpolator
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.Color
 import android.graphics.ColorMatrix
@@ -100,12 +98,6 @@ class FairyFlightView(context: Context) : View(context) {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var phase = 0f
-    private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 2400L
-        repeatCount = ValueAnimator.INFINITE
-        interpolator = LinearInterpolator()
-        addUpdateListener { phase = it.animatedValue as Float; invalidate() }
-    }
 
     init {
         isClickable = false
@@ -113,19 +105,12 @@ class FairyFlightView(context: Context) : View(context) {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        if (!animator.isStarted) animator.start()
-    }
-
-    override fun onDetachedFromWindow() {
-        animator.cancel()
-        super.onDetachedFromWindow()
-    }
-
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (width <= 0 || height <= 0) return
+        // نعيد الرسم بأنفسنا، فتتحرك الشخصية حتى لو كانت رسوم النظام المتحركة متوقفة
+        postInvalidateDelayed(16L)
+        phase = (android.os.SystemClock.uptimeMillis() % 2400L) / 2400f
         val d = resources.displayMetrics.density
         val a = phase * 2f * Math.PI.toFloat()
         // تدخل، تبقى 5 ثوانٍ تقريبًا، ثم تختفي في نجوم ذهبية، كل 12 ثانية
